@@ -724,6 +724,7 @@ struct SettingsView: View {
                 Toggle("Re-hash the card against Silverstack's checksums (slower, needs xxhsum)", isOn: $lib.rehash)
                 LabeledContent("Keyboard shortcut", value: "⌃⌥⌘E")
             }
+            SilverstackSettings()
             UpdatesSettings()
             Section("Screenshots") {
                 LabeledContent("Screen Recording", value: screenOK ? "Allowed" : "Not allowed")
@@ -740,7 +741,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 560)
+        .frame(width: 560, height: 700)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             screenOK = CGPreflightScreenCaptureAccess()
         }

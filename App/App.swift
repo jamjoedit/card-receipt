@@ -47,12 +47,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let allowed = CGPreflightScreenCaptureAccess()
             appLog("Launch: screen recording preflight=\(allowed) app=\(Bundle.main.bundlePath)")
             if !allowed { CGRequestScreenCaptureAccess() }
+            OffloadTrigger.installScript()
             state.updater.runner = state.runner
             state.updater.start()
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                    object: nil, queue: .main) { _ in
                 Task { @MainActor in await AppState.shared.updater.check(userAsked: false) }
             }
+        }
+    }
+
+    /// cardreceipt://offload-finished?path=… from the Silverstack post-step script.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated {
+            for u in urls { OffloadTrigger.shared.handle(u) }
         }
     }
 

@@ -39,15 +39,20 @@ final class CardWatcher: ObservableObject {
         refreshTask = Task {
             try? await Task.sleep(nanoseconds: 600_000_000)   // let the mount settle
             if Task.isCancelled { return }
-            let out = await CheckRunner.run("/usr/bin/python3", ["-I", bundledScriptPath(), "--list-volumes"])
-            let line = out.split(separator: "\n").last.map(String.init) ?? "{}"
-            guard let vols = try? JSONDecoder().decode(Volumes.self, from: Data(line.utf8)) else { return }
-            let list = vols.cards
-            cards = list
-            drives = vols.drives
-            let names = Set(list.map { $0.name })
-            folderChoice = folderChoice.filter { names.contains($0.key) }
+            await refreshNow()
         }
+    }
+
+    /// Re-reads mounted cards and drives right now (used before an automatic check).
+    func refreshNow() async {
+        let out = await CheckRunner.run("/usr/bin/python3", ["-I", bundledScriptPath(), "--list-volumes"])
+        let line = out.split(separator: "\n").last.map(String.init) ?? "{}"
+        guard let vols = try? JSONDecoder().decode(Volumes.self, from: Data(line.utf8)) else { return }
+        let list = vols.cards
+        cards = list
+        drives = vols.drives
+        let names = Set(list.map { $0.name })
+        folderChoice = folderChoice.filter { names.contains($0.key) }
     }
 
     func folders(for card: String) -> [String] { folderChoice[card] ?? [] }

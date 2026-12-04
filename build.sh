@@ -20,6 +20,7 @@ swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 \
   App/*.swift -o "$APP/Contents/MacOS/CardReceipt"
 
 cp card_receipt.py "$APP/Contents/Resources/card_receipt.py"
+cp silverstack/CardReceipt-PostStep.lua "$APP/Contents/Resources/CardReceipt-PostStep.lua"
 
 # Icon
 ICON=build/icon; rm -rf $ICON.iconset; mkdir -p $ICON.iconset
@@ -46,6 +47,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>CardReceiptGitHubRepo</key><string>$GITHUB_REPO</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>local.dit.cardreceipt.trigger</string>
+    <key>CFBundleURLSchemes</key><array><string>cardreceipt</string></array>
+  </dict></array>
 </dict></plist>
 PLIST
 
