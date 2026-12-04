@@ -1,0 +1,10 @@
+# Never publish the private signing certificate, its keychain password, or build output.
+signing/
+*.p12
+*.key
+*.pem
+*keychain*
+build/
+__pycache__/
+*.pyc
+.DS_Store

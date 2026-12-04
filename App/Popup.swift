@@ -1,0 +1,247 @@
+import SwiftUI
+import AppKit
+
+/// A floating panel that appears over ParaShoot without bringing the main window forward.
+final class KeyPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { onEscape?() }
+    var onEscape: (() -> Void)?
+}
+
+@MainActor
+final class Popup {
+    static let shared = Popup()
+    private var panel: KeyPanel?
+
+    func show<V: View>(_ view: V, width: CGFloat = 480, onEscape: (() -> Void)? = nil) {
+        let p = panel ?? makePanel()
+        panel = p
+        let host = NSHostingView(rootView: view.frame(width: width).fixedSize(horizontal: false, vertical: true))
+        p.contentView = host
+        p.onEscape = onEscape ?? { [weak self] in self?.close() }
+        let size = host.fittingSize
+        p.setContentSize(NSSize(width: width, height: min(size.height, (NSScreen.main?.visibleFrame.height ?? 900) - 80)))
+        p.center()
+        p.orderFrontRegardless()
+        p.makeKey()
+    }
+
+    func close() { panel?.orderOut(nil) }
+
+    private func makePanel() -> KeyPanel {
+        let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300),
+                         styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+                         backing: .buffered, defer: false)
+        p.titleVisibility = .hidden
+        p.titlebarAppearsTransparent = true
+        p.standardWindowButton(.closeButton)?.isHidden = true
+        p.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        p.standardWindowButton(.zoomButton)?.isHidden = true
+        p.isMovableByWindowBackground = true
+        p.level = .floating
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        return p
+    }
+}
+
+// MARK: - Pop-up contents
+
+struct PickerPopupView: View {
+    let cards: [CardInfo]
+    var folders: [String: [String]] = [:]
+    let onPick: ([String]) -> Void
+    let onCancel: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "sdcard.fill").font(.title).foregroundStyle(passGreen)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Which card are you erasing?").font(.title3.bold())
+                    Text("\(cards.count) cards are in. The screenshot is already taken.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 8)
+            VStack(spacing: 8) {
+                ForEach(Array(cards.enumerated()), id: \.element.id) { i, c in
+                    Button { onPick([c.name]) } label: {
+                        HStack(spacing: 12) {
+                            Text("\(i + 1)").font(.caption.bold().monospacedDigit())
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(.quaternary))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(c.name).font(.system(.title3, design: .monospaced).bold())
+                                Text("\(c.format) · \(Fmt.bytes(c.size)) card · \(c.device)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if let f = folders[c.name], !f.isEmpty {
+                                    Text("Only " + f.joined(separator: ", "))
+                                        .font(.caption.bold()).foregroundStyle(.orange)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .contentShape(Rectangle())
+                        .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.06)))
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(KeyEquivalent(Character("\(min(i + 1, 9))")), modifiers: [])
+                }
+            }
+            HStack {
+                Button("Check all \(cards.count) cards") { onPick(cards.map { $0.name }) }
+                Spacer()
+                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+    }
+}
+
+struct ProgressPopupView: View {
+    let cards: [String]
+    var folders: [String: [String]] = [:]
+    var drives: [String] = []
+    let project: String
+    var body: some View {
+        VStack(spacing: 14) {
+            ProgressView().controlSize(.large)
+            Text("Checking \(cards.joined(separator: ", "))…").font(.title3.bold())
+                .multilineTextAlignment(.center)
+            ForEach(cards.filter { !(folders[$0] ?? []).isEmpty }, id: \.self) { c in
+                Text("\(c): only \((folders[c] ?? []).joined(separator: ", "))")
+                    .font(.callout.bold()).foregroundStyle(.orange).multilineTextAlignment(.center)
+            }
+            Text("Comparing every file against \(drives.isEmpty ? "each backup drive" : drives.joined(separator: ", ")) and Silverstack's checksum list.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text("Saving to: \(project)").font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 28).padding(.vertical, 30)
+    }
+}
+
+struct MessagePopupView: View {
+    let icon: String, title: String, message: String
+    let onDone: () -> Void
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 40)).foregroundStyle(.orange)
+            Text(title).font(.title3.bold())
+            Text(message).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Button("OK", action: onDone).keyboardShortcut(.defaultAction).controlSize(.large)
+        }
+        .padding(26)
+    }
+}
+
+struct ResultPopupView: View {
+    let receipts: [Receipt]
+    let location: String
+    let screenshotSaved: Bool
+    let onOpen: (Receipt) -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(receipts) { r in
+                VStack(spacing: 0) {
+                    VerdictHeader(record: r.record, date: r.date, compact: true)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let drives = r.record.detail?.drives, !drives.isEmpty {
+                            ForEach(drives) { d in
+                                HStack(spacing: 10) {
+                                    Image(systemName: d.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .font(.title3).foregroundStyle(d.ok ? passGreen : failRed)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(d.drive).font(.headline)
+                                        if let st = d.status {
+                                            Text(st).font(.caption.bold()).foregroundStyle(failRed)
+                                        } else {
+                                            Text("\(d.matched)/\(r.record.files) files match · \(d.mhl_ok)/\(r.record.files) checksummed")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if r.record.isPartial { PartialNote(record: r.record) }
+                        ForEach(Array(r.record.problems.prefix(4).enumerated()), id: \.offset) { _, p in
+                            Label(p, systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout).foregroundStyle(failRed).lineLimit(2)
+                        }
+                        if r.record.problems.count > 4 {
+                            Text("…and \(r.record.problems.count - 4) more").font(.caption).foregroundStyle(failRed)
+                        }
+                        HStack {
+                            Text(Fmt.full.string(from: r.date)).font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Open Receipt") { onOpen(r) }
+                        }
+                    }
+                    .padding(.horizontal, 22).padding(.vertical, 14)
+                }
+                Divider()
+            }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Saved to \(location)").font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                    if !screenshotSaved {
+                        Text("No screenshot: allow Card Receipt in Screen Recording")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
+                }
+                Spacer()
+                if readyToErase {
+                    Button {
+                        onDone()
+                        openParaShoot()
+                    } label: { Label("Open ParaShoot", systemImage: "arrow.up.forward.app") }
+                    .controlSize(.large)
+                    .help("Brings ParaShoot to the front. You still press Erase there yourself.")
+                }
+                Button("Done", action: onDone).keyboardShortcut(.defaultAction).controlSize(.large)
+            }
+            .padding(.horizontal, 22).padding(.vertical, 14)
+        }
+    }
+
+    /// Only when every card passed in full, on drives picked in the app (not a chosen-folders check).
+    private var readyToErase: Bool {
+        !receipts.isEmpty && receipts.allSatisfy { $0.record.ok && !$0.record.isPartial && $0.record.drives_required == true }
+    }
+}
+
+/// Brings ParaShoot forward (launching it if needed). It never erases anything itself.
+@MainActor
+func openParaShoot() {
+    let ws = NSWorkspace.shared
+    if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "io.ottomatic.parashoot").first {
+        app.activate()
+    } else if let url = ws.urlForApplication(withBundleIdentifier: "io.ottomatic.parashoot") {
+        ws.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
+/// Orange box saying which folders were (and weren't) checked.
+struct PartialNote: View {
+    let record: ReceiptRecord
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label("Chosen folders only: \((record.folders ?? []).joined(separator: ", "))",
+                  systemImage: "folder.fill.badge.gearshape")
+                .font(.callout.bold())
+            if !(record.skipped ?? []).isEmpty {
+                Text("Not checked: \(record.skippedSummary). Erasing the card erases these too.")
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(.orange)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.orange.opacity(0.12)))
+    }
+}
