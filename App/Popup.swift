@@ -143,6 +143,8 @@ struct ResultPopupView: View {
     let screenshotSaved: Bool
     let onOpen: (Receipt) -> Void
     let onDone: () -> Void
+    /// Docked in the receipts list (narrower): the save location goes on its own line.
+    var docked = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -185,28 +187,41 @@ struct ResultPopupView: View {
                 }
                 Divider()
             }
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Saved to \(location)").font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                    if !screenshotSaved {
-                        Text("No screenshot: allow Card Receipt in Screen Recording")
-                            .font(.caption).foregroundStyle(.orange)
+            Group {
+                if docked {
+                    VStack(alignment: .leading, spacing: 10) {
+                        savedNote
+                        HStack(spacing: 8) { Spacer(); buttons }
                     }
+                } else {
+                    HStack(spacing: 8) { savedNote; Spacer(); buttons }
                 }
-                Spacer()
-                if readyToErase {
-                    Button {
-                        onDone()
-                        openParaShoot()
-                    } label: { Label("Open ParaShoot", systemImage: "arrow.up.forward.app") }
-                    .controlSize(.large)
-                    .help("Brings ParaShoot to the front. You still press Erase there yourself.")
-                }
-                Button("Done", action: onDone).keyboardShortcut(.defaultAction).controlSize(.large)
             }
             .padding(.horizontal, 22).padding(.vertical, 14)
         }
+    }
+
+    private var savedNote: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Saved to \(location)").font(.caption).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+            if !screenshotSaved {
+                Text("No screenshot: allow Card Receipt in Screen Recording")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if readyToErase {
+            Button {
+                onDone()
+                openParaShoot()
+            } label: { Label("Open ParaShoot", systemImage: "arrow.up.forward.app") }
+            .controlSize(.large)
+            .help("Brings ParaShoot to the front. You still press Erase there yourself.")
+        }
+        Button("Done", action: onDone).keyboardShortcut(.defaultAction).controlSize(.large)
     }
 
     /// Only when every card passed in full, on drives picked in the app (not a chosen-folders check).
@@ -243,5 +258,25 @@ struct PartialNote: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(.orange.opacity(0.12)))
+    }
+}
+
+/// The result card, docked at the bottom of the receipts list after a check.
+struct ResultDock: View {
+    @EnvironmentObject var runner: CheckRunner
+    @EnvironmentObject var lib: Library
+    let result: CheckResult
+    var body: some View {
+        ResultPopupView(receipts: result.receipts, location: result.location,
+                        screenshotSaved: result.screenshotSaved,
+                        onOpen: { r in lib.select(r) },
+                        onDone: { withAnimation(.easeOut(duration: 0.2)) { runner.result = nil } },
+                        docked: true)
+            .background(.background)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.quaternary))
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
+            .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 6)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

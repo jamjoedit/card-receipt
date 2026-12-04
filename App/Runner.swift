@@ -6,6 +6,8 @@ import Carbon
 @MainActor
 final class CheckRunner: ObservableObject {
     @Published var busy = false
+    /// The latest check's result, docked at the bottom of the receipts list until dismissed.
+    @Published var result: CheckResult?
     let library: Library
     let cards: CardWatcher
     let python = "/usr/bin/python3"
@@ -18,6 +20,7 @@ final class CheckRunner: ObservableObject {
     func start(only: [String]? = nil) {
         if busy { return }
         busy = true
+        result = nil
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("CardReceipt-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -105,14 +108,14 @@ final class CheckRunner: ObservableObject {
                 NSSound(named: allOK ? "Glass" : "Basso")?.play()
                 // Open the receipt in the window, put the result pop-up on top, then photograph
                 // the screen so the screenshot shows the confirmation itself.
-                AppState.shared.showMain(selecting: receipts.first)
                 let canShoot = CGPreflightScreenCaptureAccess()
-                Popup.shared.show(ResultPopupView(
-                    receipts: receipts, location: location, screenshotSaved: canShoot,
-                    onOpen: { r in Popup.shared.close(); AppState.shared.showMain(selecting: r) },
-                    onDone: { Popup.shared.close() }), width: 500)
+                Popup.shared.close()   // the progress pop-up
+                AppState.shared.showMain(selecting: receipts.first)
+                withAnimation(.spring(duration: 0.35)) {
+                    result = CheckResult(receipts: receipts, location: location, screenshotSaved: canShoot)
+                }
                 if canShoot {
-                    try? await Task.sleep(nanoseconds: 900_000_000)   // let both windows finish drawing
+                    try? await Task.sleep(nanoseconds: 900_000_000)   // let the window finish drawing
                     await attachScreenshot(to: receipts, tmp: tmp)
                 }
             }
@@ -174,6 +177,13 @@ final class CheckRunner: ObservableObject {
             }
         }
     }
+}
+
+struct CheckResult: Identifiable {
+    let id = UUID()
+    let receipts: [Receipt]
+    let location: String
+    let screenshotSaved: Bool
 }
 
 // MARK: - Global hotkey (⌃⌥⌘E) — works from any app, no extra permissions.
