@@ -1,3 +1,5 @@
+-- sst: post-step
+
 -- Card Receipt: Silverstack Lab post step
 -- ========================================
 -- Add this as a Lua Script post step on your offload (Offload Wizard > Post Steps >

@@ -131,14 +131,25 @@ final class OffloadTrigger {
             .appendingPathComponent("CardReceipt-PostStep.lua")
     }
 
-    /// Copies the bundled script to Application Support (kept up to date on every launch).
+    /// Silverstack's own Scripts folders (it lists post-step scripts from there).
+    static var silverstackScriptFolders: [URL] {
+        let pomfort = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Pomfort", isDirectory: true)
+        return ["SilverstackLab9", "SilverstackXT9"].map {
+            pomfort.appendingPathComponent($0, isDirectory: true).appendingPathComponent("Scripts", isDirectory: true)
+        }.filter { FileManager.default.fileExists(atPath: $0.deletingLastPathComponent().path) }
+    }
+
+    /// Copies the bundled script into Silverstack's Scripts folder(s) and Application Support,
+    /// keeping them up to date on every launch.
     static func installScript() {
-        guard let src = Bundle.main.url(forResource: "CardReceipt-PostStep", withExtension: "lua") else { return }
-        let dst = installedScriptURL
+        guard let src = Bundle.main.url(forResource: "CardReceipt-PostStep", withExtension: "lua"),
+              let data = try? Data(contentsOf: src) else { return }
         let fm = FileManager.default
-        try? fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let a = try? Data(contentsOf: src), (try? Data(contentsOf: dst)) != a {
-            try? a.write(to: dst)
+        let targets = [installedScriptURL] + silverstackScriptFolders.map { $0.appendingPathComponent("CardReceipt-PostStep.lua") }
+        for dst in targets {
+            try? fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if (try? Data(contentsOf: dst)) != data { try? data.write(to: dst) }
         }
     }
 }
@@ -163,7 +174,7 @@ struct SilverstackSettings: View {
                     NSPasteboard.general.setString(OffloadTrigger.installedScriptURL.path, forType: .string)
                 }
             }
-            Text("In Silverstack: Offload Wizard › Post Steps › Add Post Step › Lua Script, and choose this file.")
+            Text("Card Receipt also puts it in Silverstack's own Scripts folder, so it's listed as “CardReceipt-PostStep” when you add a Lua Script post step.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
