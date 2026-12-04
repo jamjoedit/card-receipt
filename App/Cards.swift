@@ -3,7 +3,7 @@ import AppKit
 
 func bundledScriptPath() -> String {
     if let u = Bundle.main.url(forResource: "card_receipt", withExtension: "py") { return u.path }
-    return NSString(string: "~/Desktop/CLAUDE FILES/card-receipt/card_receipt.py").expandingTildeInPath
+    return NSString(string: "~/Library/CloudStorage/Dropbox/CLAUDE FILES/card-receipt/card_receipt.py").expandingTildeInPath
 }
 
 /// Keeps the list of inserted camera cards current, and which folders of each card to check.
