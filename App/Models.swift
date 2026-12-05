@@ -61,6 +61,10 @@ struct ReceiptRecord: Codable, Hashable {
     var folders: [String]?        // only these card folders were checked (nil/empty = whole card)
     var skipped: [SkippedItem]?   // what was on the card but not checked
     var drives_required: Bool?    // drives were picked in the app and all had to hold the card
+    var kind: String?             // "folder" = a custom location, not a card
+    var source: String?           // the custom folder's full path
+
+    var isFolder: Bool { kind == "folder" }
 
     var isPartial: Bool { !(folders ?? []).isEmpty }
 

@@ -226,7 +226,9 @@ struct ResultPopupView: View {
 
     /// Only when every card passed in full, on drives picked in the app (not a chosen-folders check).
     private var readyToErase: Bool {
-        !receipts.isEmpty && receipts.allSatisfy { $0.record.ok && !$0.record.isPartial && $0.record.drives_required == true }
+        !receipts.isEmpty && receipts.allSatisfy {
+            $0.record.ok && !$0.record.isPartial && !$0.record.isFolder && $0.record.drives_required == true
+        }
     }
 }
 

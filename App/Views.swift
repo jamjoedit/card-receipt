@@ -11,6 +11,11 @@ struct ContentView: View {
     @EnvironmentObject var runner: CheckRunner
     @EnvironmentObject var cardsW: CardWatcher
     @AppStorage("drivesCollapsed") private var drivesCollapsed = false
+    @AppStorage("customCollapsed") private var customCollapsed = false
+    @AppStorage("customFolder") private var customFolder = ""
+    private var customSummary: String {
+        customFolder.isEmpty ? "No folder chosen" : (customFolder as NSString).lastPathComponent
+    }
     @State private var showNew = false
     @State private var search = ""
     @State private var screenOK = CGPreflightScreenCaptureAccess()
@@ -109,6 +114,13 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .disabled(runner.busy)
                 InsertedCardsView()
+            }
+
+            SidebarPanel(title: "CHECK CUSTOM LOCATION", icon: "folder.badge.questionmark",
+                         collapsed: $customCollapsed, summary: customSummary) {
+                EmptyView()
+            } content: {
+                CustomLocationView()
             }
 
             SidebarPanel(title: "BACKUP DRIVES", icon: "externaldrive", collapsed: $drivesCollapsed,
@@ -439,7 +451,10 @@ struct ReceiptRow: View {
             Image(systemName: r.ok ? "checkmark.seal.fill" : "xmark.octagon.fill")
                 .font(.title3).foregroundStyle(r.ok ? passGreen : failRed)
             VStack(alignment: .leading, spacing: 2) {
-                Text(r.card).font(.system(.body, design: .monospaced).bold())
+                HStack(spacing: 4) {
+                    if r.isFolder { Image(systemName: "folder.fill").font(.caption).foregroundStyle(.secondary) }
+                    Text(r.card).font(.system(.body, design: .monospaced).bold()).lineLimit(1).truncationMode(.middle)
+                }
                 Text("\(Fmt.time.string(from: receipt.date)) · \(r.files) files · \(Fmt.bytes(r.bytes))")
                     .font(.caption).foregroundStyle(.secondary)
                 if !folder.isEmpty {
@@ -495,7 +510,8 @@ struct ReceiptDetailView: View {
 
                 GroupBox {
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                        InfoRow("Card", r.card)
+                        InfoRow(r.isFolder ? "Folder" : "Card", r.card)
+                        if let src = r.source { InfoRow("Location", src) }
                         InfoRow("Checked", Fmt.full.string(from: receipt.date))
                         if !r.project.isEmpty { InfoRow("Project", r.project) }
                         if r.isPartial { InfoRow("Folders", "Only " + (r.folders ?? []).joined(separator: ", ")) }
@@ -515,7 +531,7 @@ struct ReceiptDetailView: View {
                         InfoRow("Re-hashed", r.rehash ? "Yes, card re-read against MHL checksums" : "No (sizes + MHL listing)")
                     }
                     .padding(4)
-                } label: { Text("Card").font(.headline) }
+                } label: { Text(r.isFolder ? "Custom location" : "Card").font(.headline) }
 
                 if let drives = r.detail?.drives, !drives.isEmpty {
                     GroupBox {
@@ -550,7 +566,7 @@ struct ReceiptDetailView: View {
                             .textSelection(.enabled)
                             .padding(.top, 6)
                         }
-                    } label: { Text("Files on card").font(.headline) }
+                    } label: { Text(r.isFolder ? "Files in folder" : "Files on card").font(.headline) }
                 }
 
                 ForEach(receipt.screenshotURLs, id: \.self) { url in
@@ -620,7 +636,8 @@ struct VerdictHeader: View {
                 .font(.system(size: compact ? 52 : 46, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
             VStack(alignment: .leading, spacing: 3) {
-                Text(record.ok ? (record.isPartial ? "CHOSEN FOLDERS OK" : "OK TO ERASE") : "DO NOT ERASE")
+                Text(record.isFolder ? (record.ok ? "BACKED UP" : "NOT FULLY BACKED UP")
+                     : record.ok ? (record.isPartial ? "CHOSEN FOLDERS OK" : "OK TO ERASE") : "DO NOT ERASE")
                     .font(.system(size: 13, weight: .heavy)).tracking(1.5).opacity(0.9)
                 Text(record.card).font(.system(size: compact ? 30 : 28, weight: .bold, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)

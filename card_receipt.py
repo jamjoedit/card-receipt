@@ -25,6 +25,7 @@ Usage:
   card_receipt.py --rehash        # also re-hash the card against the MHL
   card_receipt.py --no-screenshot # text receipt only
   card_receipt.py --folder /Volumes/DJI/E001_ROLL   # check only that folder of the card
+  card_receipt.py --source /path/to/folder --drive NAME  # check any folder (not a card)
 """
 
 import datetime
@@ -180,14 +181,23 @@ def best_prefix(card_files, hashes):
     return best
 
 
-def find_backups_on_drive(vol, card, card_files=None):
+def find_backups_on_drive(vol, card, card_files=None, source_root=None):
     """Roll folders on this drive whose MHL says they are copies of /Volumes/<card>/.
     A card can hold several rolls that were offloaded separately, so every roll that
     covers some of the card's files is returned, biggest overlap first. Cards with generic
-    names (DJI, Untitled) get reused, so rolls that match none of the card's files are dropped."""
-    needle = f"/Volumes/{card}/"
+    names (DJI, Untitled) get reused, so rolls that match none of the card's files are dropped.
+    source_root: a custom folder rather than a card. Every roll on the drive is a candidate
+    (whatever its MHL says it was copied from); only rolls holding the folder's files, by name
+    and size, count, and the folder itself (or a roll around it) is never its own backup."""
+    needle = None if source_root else f"/Volumes/{card}/"
+    src_real = os.path.realpath(source_root) if source_root else None
     cands = []
     for adir in find_ascmhl_dirs(os.path.join("/Volumes", vol)):
+        if src_real:
+            roll_real = os.path.realpath(os.path.dirname(adir))
+            if (roll_real == src_real or src_real.startswith(roll_real + "/")
+                    or roll_real.startswith(src_real + "/")):
+                continue   # the folder being checked, not a copy of it
         try:
             mhls = sorted(f for f in os.listdir(adir) if f.endswith(".mhl"))
         except OSError:
@@ -198,7 +208,7 @@ def find_backups_on_drive(vol, card, card_files=None):
             try:
                 with open(fp, "r", encoding="utf-8", errors="ignore") as fh:
                     head = fh.read(4096)
-                if needle not in head:
+                if needle and needle not in head:
                     continue
                 gens.append(read_mhl(fp))
             except Exception:
@@ -209,38 +219,86 @@ def find_backups_on_drive(vol, card, card_files=None):
         for g in sorted(gens, key=lambda g: g["created"]):
             merged.update(g["hashes"])
             ignore.update(g["ignore"])
-        prefix, overlap = best_prefix(card_files, merged) if card_files else ("", 0)
+        rprefix = ""
+        if source_root:
+            prefix, rprefix, overlap = best_folder_match(card_files or {}, merged)
+        else:
+            prefix, overlap = best_prefix(card_files, merged) if card_files else ("", 0)
         cands.append({"roll": os.path.dirname(adir), "created": max(g["created"] for g in gens),
-                      "overlap": overlap, "prefix": prefix,
+                      "overlap": overlap, "prefix": prefix, "rprefix": rprefix,
                       "mhls": gens, "hashes": merged, "ignore": sorted(ignore)})
     if not cands:
         return []
     if not card_files:
-        return [max(cands, key=lambda c: c["created"])]
+        return [] if source_root else [max(cands, key=lambda c: c["created"])]
     if not any(c["overlap"] for c in cands):
         return []   # rolls from another card with the same name (DJI, Untitled…), not this one
     chosen, covered = [], set()
     for c in sorted(cands, key=lambda c: (c["overlap"], c["created"]), reverse=True):
         if not c["overlap"]:
             continue
-        cov = {r for r in card_files if (m := under(r, c["prefix"])) is not None and m in c["hashes"]}
+        cov = {r for r in card_files if (m := key_in_roll(r, c)) is not None and m in c["hashes"]}
         if cov - covered:
             chosen.append(c)
             covered |= cov
     return chosen
 
 
+def key_in_roll(rel, b):
+    """Where source file rel sits in roll b (roll-relative path), or None if outside b's folder."""
+    m = under(rel, b["prefix"])
+    if m is None:
+        return None
+    return f"{b['rprefix']}/{m}" if b.get("rprefix") else m
+
+
+def best_folder_match(src_files, hashes):
+    """For a custom folder (not a card): the copy can be the folder itself, a folder inside it,
+    or the folder can be a sub-folder of what was offloaded. Count a file only if the MHL lists
+    it with the same size. Returns (source prefix, roll prefix, files matched)."""
+    def score(p, rp):
+        n = 0
+        for rel, size in src_files.items():
+            m = under(rel, p)
+            if m is None:
+                continue
+            e = hashes.get(f"{rp}/{m}" if rp else m)
+            if e is not None and (e["size"] is None or e["size"] == size):
+                n += 1
+        return n
+    sprefixes, rprefixes = {""}, {""}
+    for rel in src_files:
+        parts = rel.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            sprefixes.add("/".join(parts[:i]))
+    for key in hashes:
+        parts = key.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            rprefixes.add("/".join(parts[:i]))
+    best = ("", "", 0)
+    for p in sorted(sprefixes, key=len):
+        n = score(p, "")
+        if n > best[2]:
+            best = (p, "", n)
+    for rp in sorted(rprefixes, key=len):
+        if rp:
+            n = score("", rp)
+            if n > best[2]:
+                best = ("", rp, n)
+    return best
+
+
 def roll_for(rel, rolls):
     """Which of this drive's rolls should hold card file rel: the one whose MHL lists it,
     else the one whose folder it sits in (longest match). None if no roll covers it."""
     for b in rolls:
-        m = under(rel, b["prefix"])
+        m = key_in_roll(rel, b)
         if m is not None and m in b["hashes"]:
             return b, m
     inside = [b for b in rolls if under(rel, b["prefix"]) is not None]
     if inside:
         b = max(inside, key=lambda b: len(b["prefix"]))
-        return b, under(rel, b["prefix"])
+        return b, key_in_roll(rel, b)
     return None, None
 
 
@@ -292,10 +350,12 @@ def empty_drive(d, status, card_files):
             "missing": card_files, "wrong_size": [], "not_in_mhl": [], "mhl_size": []}
 
 
-def check_card(card, info, drives, rehash, card_root=None, folders=None, required=False, unmounted=()):
+def check_card(card, info, drives, rehash, card_root=None, folders=None, required=False, unmounted=(),
+               source=False):
     """folders: card-relative folders to check (None/empty = the whole card).
     required: every drive in `drives` must hold a backup of the card (drives picked in the app);
-    unmounted: picked drives that aren't plugged in (each one is a problem)."""
+    unmounted: picked drives that aren't plugged in (each one is a problem).
+    source: card_root is a custom folder, not a card (see find_backups_on_drive)."""
     card_root = card_root or os.path.join("/Volumes", card)
     folders = [f.strip("/") for f in (folders or []) if f.strip("/")]
     lines, problems = [], []
@@ -308,7 +368,7 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
 
     _, card_files = card_walk(DEFAULT_IGNORE)
     for d in drives:
-        rolls = find_backups_on_drive(d, card, card_files)
+        rolls = find_backups_on_drive(d, card, card_files, source_root=card_root if source else None)
         if rolls:
             backups[d] = rolls
 
@@ -327,9 +387,15 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
             n, b = skipped.get(top, (0, 0))
             skipped[top] = (n + 1, b + size)
 
-    lines.append(f"CARD: {card}")
-    lines.append(f"  Device:     {info.get('DeviceIdentifier', '?')}   Format: {info.get('FilesystemName', '?')}")
-    lines.append(f"  Card ID:    {info.get('VolumeUUID', '?')}")
+    if source:
+        lines.append(f"FOLDER: {card}")
+        lines.append(f"  Location:   {card_root}")
+        lines.append(f"  On:         {info.get('VolumeName') or 'this Mac'} ({info.get('DeviceIdentifier', '?')}, "
+                     f"{info.get('FilesystemName', '?')})")
+    else:
+        lines.append(f"CARD: {card}")
+        lines.append(f"  Device:     {info.get('DeviceIdentifier', '?')}   Format: {info.get('FilesystemName', '?')}")
+        lines.append(f"  Card ID:    {info.get('VolumeUUID', '?')}")
     if folders:
         lines.append(f"  Checked:    ONLY {', '.join(folders)}")
         for top, (n, b) in sorted(skipped.items()):
@@ -339,7 +405,8 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
     lines.append("")
 
     if not card_files:
-        problems.append("No files found in the chosen folders." if folders else "No files found on the card.")
+        problems.append("No files found in the chosen folders." if folders
+                        else "No files found in the folder." if source else "No files found on the card.")
     if not backups and not required:
         problems.append(f"No Silverstack (ASC MHL) backup of {card} found on any mounted drive.")
     if required:
@@ -348,8 +415,9 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
             drive_results.append(empty_drive(d, "Not mounted", list(card_files)))
         for d in drives:
             if d not in backups:
+                what = "folder" if source else "card"
                 problems.append(f"{d}: no Silverstack backup of {card} on this drive.")
-                drive_results.append(empty_drive(d, "No backup of this card found", list(card_files)))
+                drive_results.append(empty_drive(d, f"No backup of this {what} found", list(card_files)))
 
     rehash_ok = None
     if rehash and backups:
@@ -397,7 +465,7 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
         drive_results.append({
             "drive": d, "ok": ok, "folder": rolls[0]["roll"],
             "folders": [b["roll"] for b in rolls],
-            "card_folders": [b["prefix"] or "(whole card)" for b in rolls],
+            "card_folders": [b["prefix"] or ("(whole folder)" if source else "(whole card)") for b in rolls],
             "matched": matched, "bytes": dest_bytes,
             "mhl_ok": len(card_files) - len(not_in_mhl) - len(mhl_size),
             "mhl_files": mhl_files,
@@ -406,7 +474,9 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
             "not_in_mhl": not_in_mhl, "mhl_size": mhl_size})
         lines.append(f"{'✅' if ok else '❌'} {d}")
         for b in rolls:
-            src = f"   (card folder {b['prefix']})" if b["prefix"] else ""
+            src = f"   ({'folder' if source else 'card folder'} {b['prefix']})" if b["prefix"] else ""
+            if b.get("rprefix"):
+                src += f"   (inside the roll at {b['rprefix']})"
             lines.append(f"  Folder:     {b['roll']}{src}")
         lines.append(f"  Files:      {matched}/{len(card_files)} match by name + exact size")
         lines.append(f"  Bytes:      {dest_bytes:,}")
@@ -420,7 +490,7 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
                 problems.append(f"{d}: {label}: {i}")
         lines.append("")
 
-    lines.append("FILES ON CARD")
+    lines.append("FILES IN FOLDER" if source else "FILES ON CARD")
     for rel in sorted(card_files):
         extra = f"   rehash {rehash_ok[rel]}" if rehash_ok else ""
         lines.append(f"  {card_files[rel]:>18,}  {rel}{extra}")
@@ -485,7 +555,10 @@ def main():
     #   --drive NAME           a backup drive that MUST hold the card (repeatable). Only these
     #                          drives are checked; a picked drive missing or without the backup fails.
     #   --list-volumes         print {"cards": [...], "drives": [...]} as JSON and stop
-    valued = {"--card", "--out-dir", "--screenshot", "--project", "--folder", "--drive"}
+    #   --source PATH          check any folder instead of a card (repeatable). It passes if every
+    #                          file in it is on the --drive drives (name, size and MHL checksum).
+    #                          The drive the folder itself is on is left out.
+    valued = {"--card", "--out-dir", "--screenshot", "--project", "--folder", "--drive", "--source"}
     args, skip = [], False
     for a in sys.argv[1:]:
         if skip:
@@ -542,6 +615,10 @@ def main():
                     os.remove(s)
 
     vols = mounted_volumes()
+    sources = [os.path.abspath(os.path.expanduser(x)).rstrip("/") or "/" for x in opts("--source")]
+    if sources:
+        return check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, stamp, now,
+                             shots, cleanup)
     cards, drives, infos = [], [], {}
     for v in vols:
         card, info = is_card(v)
@@ -649,6 +726,79 @@ def main():
                        f"{len(problems)} problem(s). First: {problems[0]}\n\nReceipt saved to Dropbox.",
                        alert=True)
 
+    cleanup()
+    if as_json:
+        print(json.dumps({"results": [{k: v for k, v in r.items() if k != "detail"} for r in results]}))
+    return 0 if all_ok else 1
+
+
+def check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, stamp, now, shots, cleanup):
+    """--source: check custom folders (not cards) against the picked drives."""
+    results, all_ok = [], True
+    for src in sources:
+        name = os.path.basename(src) or src
+        if not os.path.isdir(src):
+            msg = f"Folder not found: {src}"
+            print(msg)
+            if as_json:
+                print(json.dumps({"error": msg, "results": []}))
+            cleanup()
+            return 2
+        own = src[len("/Volumes/"):].split("/")[0] if src.startswith("/Volumes/") else ""
+        info = disk_info(os.path.join("/Volumes", own) if own else "/")
+        if req:
+            drives = [v for v in vols if v in req and v != own]
+        else:
+            drives = [v for v in vols if v != own and not is_card(v)[0]]
+        unmounted = [d for d in req if d not in vols]
+        lines, problems, n, total, found_on, extra = check_card(
+            name, info, drives, rehash, card_root=src, required=bool(req), unmounted=unmounted, source=True)
+        ok = not problems
+        all_ok &= ok
+        verdict = "PASS" if ok else "FAIL"
+        header = [f"FOLDER BACKUP RECEIPT  —  {verdict}",
+                  f"{now.strftime('%A %d %B %Y, %H:%M:%S')}   on {os.uname().nodename}"]
+        if project:
+            header.append(f"Project: {project}")
+        header.append(f"Folder: {src}")
+        header.append(f"Drives checked: {', '.join(drives) or 'none'}"
+                      + ("   (picked in Card Receipt; all required)" if req else ""))
+        if own and own in req:
+            header.append(f"Not checked against {own}: the folder itself is on that drive.")
+        header.append("")
+        if problems:
+            header += ["PROBLEMS:"] + [f"  - {p}" for p in problems] + [""]
+        else:
+            header += [f"BACKED UP: every file in {name} is on {len(found_on)} drive(s) "
+                       f"with matching size and an MHL checksum.", ""]
+        safe = re.sub(r"[^\w.\- ]+", "_", name).strip() or "folder"
+        base = os.path.join(day_dir, f"{stamp}_{safe}_{verdict}")
+        with open(base + ".txt", "w", encoding="utf-8") as fh:
+            fh.write("\n".join(header + lines))
+        shot_files = []
+        for i, s in enumerate(shots):
+            dst = base + (".png" if i == 0 else f"_display{i + 1}.png")
+            shutil.copy2(s, dst)
+            shot_files.append(os.path.basename(dst))
+        record = {
+            "version": 1, "card": name, "verdict": verdict, "ok": ok, "kind": "folder", "source": src,
+            "date": now.isoformat(timespec="seconds"), "project": project,
+            "host": os.uname().nodename, "files": n, "bytes": total,
+            "device": info.get("DeviceIdentifier", ""), "format": info.get("FilesystemName", ""),
+            "card_uuid": "", "drives_checked": drives + unmounted,
+            "drives_required": bool(req), "found_on": found_on, "problems": problems, "rehash": rehash,
+            "screenshots": shot_files, "receipt": os.path.basename(base + ".txt"),
+            "folders": [], "skipped": [], "detail": extra,
+        }
+        with open(base + ".json", "w", encoding="utf-8") as fh:
+            json.dump(record, fh, indent=2)
+        record["json_path"] = base + ".json"
+        results.append(record)
+        print("\n".join(header + lines))
+        print(f"Saved: {base}.txt")
+        if not quiet:
+            notify(f"{'✅' if ok else '❌'} {name} — {'backed up' if ok else 'NOT fully backed up'}",
+                   f"{n} files on {len(found_on)} drives" if ok else problems[0], alert=not ok)
     cleanup()
     if as_json:
         print(json.dumps({"results": [{k: v for k, v in r.items() if k != "detail"} for r in results]}))

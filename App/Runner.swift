@@ -59,11 +59,22 @@ final class CheckRunner: ObservableObject {
         }
     }
 
-    private func check(_ cards: [String], shots: [String], tmp: URL) {
+    /// Check custom folders (not cards) against the ticked drives.
+    func start(folders paths: [String]) {
+        if busy || paths.isEmpty { return }
+        busy = true
+        result = nil
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CardReceipt-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        check(paths.map { ($0 as NSString).lastPathComponent }, shots: [], tmp: tmp, sources: paths)
+    }
+
+    private func check(_ cards: [String], shots: [String], tmp: URL, sources: [String] = []) {
         let required = self.cards.requiredDrives
         if required.isEmpty {
             Popup.shared.show(MessagePopupView(icon: "externaldrive.badge.questionmark", title: "Pick your backup drives",
-                message: "Tick the drives you offload to under Backup Drives in the Card Receipt window. A card only passes if every ticked drive has it.",
+                message: "Tick the drives you offload to under Backup Drives in the Card Receipt window. A \(sources.isEmpty ? "card" : "folder") only passes if every ticked drive has it.",
                 onDone: { Popup.shared.close(); AppState.shared.showMain() }), width: 380)
             NSSound(named: "Funk")?.play()
             finish(tmp)
@@ -72,14 +83,20 @@ final class CheckRunner: ObservableObject {
         let outDir = library.todayFolder()
         let projectName = library.label(for: library.activeProject)
         let location = "\(projectName) › \(outDir.lastPathComponent)"
-        let chosen = Dictionary(uniqueKeysWithValues: cards.map { ($0, self.cards.folders(for: $0)) })
+        let chosen = sources.isEmpty
+            ? Dictionary(cards.map { ($0, self.cards.folders(for: $0)) }, uniquingKeysWith: { a, _ in a }) : [:]
         Popup.shared.show(ProgressPopupView(cards: cards, folders: chosen, drives: required, project: location),
                           width: 400, onEscape: {})
 
         var args = ["-I", scriptPath, "--out-dir", outDir.path, "--quiet", "--json"]
-        for c in cards {
-            args += ["--card", c]
-            for f in chosen[c] ?? [] { args += ["--folder", "/Volumes/\(c)/\(f)"] }
+        if sources.isEmpty {
+            for c in cards {
+                args += ["--card", c]
+                for f in chosen[c] ?? [] { args += ["--folder", "/Volumes/\(c)/\(f)"] }
+            }
+        } else {
+            for s in sources { args += ["--source", s] }
+            appLog("Custom location check: \(sources.joined(separator: " | "))")
         }
         args.append("--no-screenshot")
         if library.activeProject != nil { args += ["--project", projectName] }
@@ -100,7 +117,7 @@ final class CheckRunner: ObservableObject {
 
             if receipts.isEmpty {
                 Popup.shared.show(MessagePopupView(icon: "exclamationmark.triangle.fill", title: "Check didn't run",
-                    message: "Card Receipt couldn't check the card. Make sure the card and drives are mounted and try again.",
+                    message: sources.isEmpty ? "Card Receipt couldn't check the card. Make sure the card and drives are mounted and try again." : "Card Receipt couldn't check that folder. Make sure it and the drives are still there and try again.",
                     onDone: { Popup.shared.close() }), width: 380)
                 NSSound(named: "Basso")?.play()
             } else {

@@ -122,6 +122,8 @@ struct MenuContent: View {
             }
             .disabled(runner.busy)
         }
+        Button("Check Custom Location…") { CustomLocation.chooseAndCheck() }
+            .disabled(runner.busy)
         Divider()
         RecentReceiptsMenu()
         DrivesMenu()
