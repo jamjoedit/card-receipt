@@ -86,7 +86,7 @@ final class CheckRunner: ObservableObject {
         let chosen = sources.isEmpty
             ? Dictionary(cards.map { ($0, self.cards.folders(for: $0)) }, uniquingKeysWith: { a, _ in a }) : [:]
         Popup.shared.show(ProgressPopupView(cards: cards, folders: chosen, drives: required, project: location),
-                          width: 400, onEscape: {})
+                          width: 340, onEscape: {}, corner: true)
 
         var args = ["-I", scriptPath, "--out-dir", outDir.path, "--quiet", "--json"]
         if sources.isEmpty {

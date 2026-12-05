@@ -13,7 +13,8 @@ final class Popup {
     static let shared = Popup()
     private var panel: KeyPanel?
 
-    func show<V: View>(_ view: V, width: CGFloat = 480, onEscape: (() -> Void)? = nil) {
+    /// corner: a small notification-style panel in the top-right of the screen that doesn't take focus.
+    func show<V: View>(_ view: V, width: CGFloat = 480, onEscape: (() -> Void)? = nil, corner: Bool = false) {
         let p = panel ?? makePanel()
         panel = p
         let host = NSHostingView(rootView: view.frame(width: width).fixedSize(horizontal: false, vertical: true))
@@ -21,9 +22,14 @@ final class Popup {
         p.onEscape = onEscape ?? { [weak self] in self?.close() }
         let size = host.fittingSize
         p.setContentSize(NSSize(width: width, height: min(size.height, (NSScreen.main?.visibleFrame.height ?? 900) - 80)))
-        p.center()
-        p.orderFrontRegardless()
-        p.makeKey()
+        if corner, let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+            p.setFrameTopLeftPoint(NSPoint(x: vf.maxX - p.frame.width - 14, y: vf.maxY - 10))
+            p.orderFrontRegardless()   // like a notification: don't take the keyboard from the app in front
+        } else {
+            p.center()
+            p.orderFrontRegardless()
+            p.makeKey()
+        }
     }
 
     func close() { panel?.orderOut(nil) }
@@ -107,19 +113,28 @@ struct ProgressPopupView: View {
     var drives: [String] = []
     let project: String
     var body: some View {
-        VStack(spacing: 14) {
-            ProgressView().controlSize(.large)
-            Text("Checking \(cards.joined(separator: ", "))…").font(.title3.bold())
-                .multilineTextAlignment(.center)
-            ForEach(cards.filter { !(folders[$0] ?? []).isEmpty }, id: \.self) { c in
-                Text("\(c): only \((folders[c] ?? []).joined(separator: ", "))")
-                    .font(.callout.bold()).foregroundStyle(.orange).multilineTextAlignment(.center)
+        HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9).fill(passGreen.gradient).frame(width: 38, height: 38)
+                ProgressView().controlSize(.small).tint(.white)
             }
-            Text("Comparing every file against \(drives.isEmpty ? "each backup drive" : drives.joined(separator: ", ")) and Silverstack's checksum list.")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Text("Saving to: \(project)").font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Checking \(cards.joined(separator: ", "))…")
+                    .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                let partial = cards.filter { !(folders[$0] ?? []).isEmpty }
+                if !partial.isEmpty {
+                    Text(partial.map { "\($0): only \((folders[$0] ?? []).joined(separator: ", "))" }.joined(separator: " · "))
+                        .font(.caption.bold()).foregroundStyle(.orange).lineLimit(1).truncationMode(.middle)
+                }
+                Text(drives.isEmpty ? "Against each backup drive" : "Against \(drives.count) drive\(drives.count == 1 ? "" : "s") + checksums")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(drives.joined(separator: ", "))
+                Text("Saving to \(project)").font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 28).padding(.vertical, 30)
+        .padding(.horizontal, 14).padding(.vertical, 12)
     }
 }
 
