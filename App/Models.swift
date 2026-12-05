@@ -24,6 +24,7 @@ struct DriveResult: Codable, Hashable, Identifiable {
     var folders: [String]?        // every roll folder used on this drive (a card can hold several rolls)
     var card_folders: [String]?   // the card folder each roll is a copy of
     var status: String?           // "Not mounted" / "No backup of this card found"
+    var exists_only: [String]?    // folder checks: no usable checksum, but found on the drive by name + size
     var id: String { drive }
     var rollFolders: [String] { folders ?? [folder] }
 }
@@ -65,6 +66,10 @@ struct ReceiptRecord: Codable, Hashable {
     var source: String?           // the custom folder's full path
     var exists_only: Bool?        // folder check: files only had to exist (no checksum list)
     var existsOnly: Bool { exists_only == true }
+    /// Files that passed only because they were found by name + size (no Silverstack checksum).
+    var looseCount: Int { Set((detail?.drives ?? []).flatMap { $0.exists_only ?? [] }).count }
+    /// Passed, but some files have no checksum behind them (shown orange).
+    var passedWithWarnings: Bool { ok && looseCount > 0 }
 
     var isFolder: Bool { kind == "folder" }
 
@@ -188,6 +193,8 @@ struct FileOutcome: Identifiable, Hashable {
     var size: Int64
     var reasons: [String]      // why it failed, e.g. "BACKUP_DRIVE: missing"; empty = verified
     var notes: [String]        // warnings that don't fail it (size differs in an exists-only check)
+    var noChecksum: [String] = []   // drives where it was only found by name + size (no checksum)
+    var isLoose: Bool { reasons.isEmpty && !noChecksum.isEmpty }
     var id: String { path }
     var folder: String { (path as NSString).deletingLastPathComponent }
     var name: String { (path as NSString).lastPathComponent }
@@ -208,8 +215,9 @@ extension ReceiptRecord {
             if let r = s.range(of: " (", options: .backwards), s.hasSuffix(")") { return String(s[..<r.lowerBound]) }
             return s
         }
-        var reasons: [String: [String]] = [:], notes: [String: [String]] = [:]
+        var reasons: [String: [String]] = [:], notes: [String: [String]] = [:], loose: [String: [String]] = [:]
         for dr in d.drives {
+            for f in dr.exists_only ?? [] { loose[f, default: []].append(dr.drive) }
             let unlisted = Set(dr.not_in_mhl)
             for m in dr.missing {
                 let why = dr.status ?? (unlisted.contains(m) ? "no Silverstack copy found (not in any checksum list)" : "missing")
@@ -226,7 +234,7 @@ extension ReceiptRecord {
             for w in dr.mhl_size { reasons[rel(w), default: []].append("\(dr.drive): checksum list size differs") }
         }
         return d.card_files.map { FileOutcome(path: $0.path, size: $0.size, reasons: reasons[$0.path] ?? [],
-                                              notes: notes[$0.path] ?? []) }
+                                              notes: notes[$0.path] ?? [], noChecksum: loose[$0.path] ?? []) }
     }
 }
 

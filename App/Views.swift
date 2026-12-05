@@ -3,6 +3,7 @@ import AppKit
 
 let passGreen = Color(red: 0.12, green: 0.62, blue: 0.33)
 let failRed = Color(red: 0.84, green: 0.18, blue: 0.18)
+let warnOrange = Color(red: 0.93, green: 0.52, blue: 0.10)
 
 // MARK: - Main window
 
@@ -449,7 +450,7 @@ struct ReceiptRow: View {
         let r = receipt.record
         HStack(spacing: 10) {
             Image(systemName: r.ok ? "checkmark.seal.fill" : "xmark.octagon.fill")
-                .font(.title3).foregroundStyle(r.ok ? passGreen : failRed)
+                .font(.title3).foregroundStyle(r.passedWithWarnings ? warnOrange : r.ok ? passGreen : failRed)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     if r.isFolder { Image(systemName: "folder.fill").font(.caption).foregroundStyle(.secondary) }
@@ -604,6 +605,9 @@ struct DriveRow: View {
                     Text(existsOnly ? "\(drive.matched)/\(total) files found (exists check, no checksums)"
                          : "\(drive.matched)/\(total) files match by name and exact size · \(drive.mhl_ok)/\(total) in MHL checksum list")
                         .font(.caption)
+                    if let n = drive.exists_only?.count, n > 0 {
+                        Text("\(n) found by name and size only (no checksum)").font(.caption).foregroundStyle(warnOrange)
+                    }
                     if existsOnly && !drive.wrong_size.isEmpty {
                         Text("\(drive.wrong_size.count) found with a different size").font(.caption).foregroundStyle(.orange)
                     }
@@ -633,7 +637,8 @@ struct VerdictHeader: View {
                 .font(.system(size: compact ? 52 : 46, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
             VStack(alignment: .leading, spacing: 3) {
-                Text(record.existsOnly ? (record.ok ? "FILES FOUND" : "FILES MISSING")
+                Text(record.passedWithWarnings ? "BACKED UP · \(record.looseCount) WITHOUT CHECKSUM"
+                     : record.existsOnly ? (record.ok ? "FILES FOUND" : "FILES MISSING")
                      : record.isFolder ? (record.ok ? "BACKED UP" : "NOT FULLY BACKED UP")
                      : record.ok ? (record.isPartial ? "CHOSEN FOLDERS OK" : "OK TO ERASE") : "DO NOT ERASE")
                     .font(.system(size: 13, weight: .heavy)).tracking(1.5).opacity(0.9)
@@ -647,7 +652,7 @@ struct VerdictHeader: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 22).padding(.vertical, compact ? 22 : 18)
         .frame(maxWidth: .infinity)
-        .background((record.ok ? passGreen : failRed).gradient)
+        .background((record.passedWithWarnings ? warnOrange : record.ok ? passGreen : failRed).gradient)
     }
 }
 
@@ -863,14 +868,20 @@ struct FileResultsView: View {
     var body: some View {
         let all = record.fileOutcomes
         let failed = all.filter { !$0.reasons.isEmpty }
-        let passed = all.filter { $0.reasons.isEmpty }
+        let loose = all.filter { $0.isLoose }
+        let passed = all.filter { $0.reasons.isEmpty && !$0.isLoose }
         VStack(alignment: .leading, spacing: 12) {
             if !failed.isEmpty {
                 OutcomeSection(title: "Failed", files: failed, color: failRed,
                                icon: "xmark.octagon.fill", expanded: true)
             }
+            if !loose.isEmpty {
+                OutcomeSection(title: "Found, no checksum", files: loose, color: warnOrange,
+                               icon: "exclamationmark.triangle.fill", expanded: true,
+                               note: "These are on the drive with the same name and size, but no Silverstack checksum list covers them, so they weren't verified byte for byte.")
+            }
             if !passed.isEmpty {
-                OutcomeSection(title: failed.isEmpty ? "Verified" : "Verified (these are fine)", files: passed,
+                OutcomeSection(title: failed.isEmpty && loose.isEmpty ? "Verified" : "Verified (these are fine)", files: passed,
                                color: passGreen, icon: "checkmark.seal.fill", expanded: false)
             }
         }
@@ -883,6 +894,7 @@ struct OutcomeSection: View {
     let color: Color
     let icon: String
     let expanded: Bool
+    var note: String? = nil
     var body: some View {
         let groups = groupByFolder(files)
         VStack(alignment: .leading, spacing: 6) {
@@ -896,6 +908,10 @@ struct OutcomeSection: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 8).fill(color.gradient))
+            if let note {
+                Text(note).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(groups) { g in FolderOutcomeRow(group: g, color: color, startExpanded: expanded) }
@@ -928,6 +944,10 @@ struct FolderOutcomeRow: View {
                         }
                         ForEach(f.reasons, id: \.self) { r in
                             Text(r).font(.caption2.bold()).foregroundStyle(failRed)
+                        }
+                        if f.isLoose {
+                            Text("Found by name and size on \(f.noChecksum.joined(separator: ", ")) (no checksum)")
+                                .font(.caption2.bold()).foregroundStyle(warnOrange)
                         }
                         ForEach(f.notes, id: \.self) { n in
                             Text(n).font(.caption2).foregroundStyle(.orange)

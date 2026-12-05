@@ -156,14 +156,15 @@ struct ResultPopupView: View {
                             ForEach(drives) { d in
                                 HStack(spacing: 10) {
                                     Image(systemName: d.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                        .font(.title3).foregroundStyle(d.ok ? passGreen : failRed)
+                                        .font(.title3).foregroundStyle(d.ok ? ((d.exists_only ?? []).isEmpty ? passGreen : warnOrange) : failRed)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(d.drive).font(.headline)
                                         if let st = d.status {
                                             Text(st).font(.caption.bold()).foregroundStyle(failRed)
                                         } else {
                                             Text(r.record.existsOnly ? "\(d.matched)/\(r.record.files) files found"
-                                                 : "\(d.matched)/\(r.record.files) files match · \(d.mhl_ok)/\(r.record.files) checksummed")
+                                                 : "\(d.matched)/\(r.record.files) files match · \(d.mhl_ok)/\(r.record.files) checksummed"
+                                                   + ((d.exists_only ?? []).isEmpty ? "" : " · \(d.exists_only!.count) found without checksum"))
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }
                                     }
@@ -171,13 +172,19 @@ struct ResultPopupView: View {
                             }
                         }
                         if r.record.isPartial { PartialNote(record: r.record) }
-                        if !r.record.ok {
+                        if !r.record.ok || r.record.passedWithWarnings {
                             let outs = r.record.fileOutcomes
-                            let good = outs.filter { $0.reasons.isEmpty }.count
+                            let bad = outs.filter { !$0.reasons.isEmpty }.count
+                            let loose = outs.filter { $0.isLoose }.count
                             if !outs.isEmpty {
                                 HStack(spacing: 14) {
-                                    Label("\(good) verified", systemImage: "checkmark.circle.fill").foregroundStyle(passGreen)
-                                    Label("\(outs.count - good) failed", systemImage: "xmark.circle.fill").foregroundStyle(failRed)
+                                    Label("\(outs.count - bad - loose) verified", systemImage: "checkmark.circle.fill").foregroundStyle(passGreen)
+                                    if loose > 0 {
+                                        Label("\(loose) no checksum", systemImage: "exclamationmark.triangle.fill").foregroundStyle(warnOrange)
+                                    }
+                                    if bad > 0 {
+                                        Label("\(bad) failed", systemImage: "xmark.circle.fill").foregroundStyle(failRed)
+                                    }
                                 }
                                 .font(.callout.bold())
                             }

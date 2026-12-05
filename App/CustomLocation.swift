@@ -141,7 +141,7 @@ struct CustomLocationView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Only check files exist").font(.callout)
                     Text(existsOnly ? "Passes if every file is on each drive. No checksum list needed."
-                         : "Off: every file must match Silverstack's checksum list too.")
+                         : "Off: files must match Silverstack's checksum list. Any without one are looked for by name and size and shown in orange.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
