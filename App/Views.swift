@@ -528,7 +528,11 @@ struct ReceiptDetailView: View {
                         if !r.format.isEmpty { InfoRow("Format", "\(r.format)  \(r.device)") }
                         if !r.card_uuid.isEmpty { InfoRow("Card ID", r.card_uuid) }
                         if !r.host.isEmpty { InfoRow("Mac", r.host) }
-                        InfoRow("Re-hashed", r.rehash ? "Yes, card re-read against MHL checksums" : "No (sizes + MHL listing)")
+                        if r.existsOnly {
+                            InfoRow("Check", "Files exist on each drive (not compared by checksum)")
+                        } else {
+                            InfoRow("Re-hashed", r.rehash ? "Yes, card re-read against MHL checksums" : "No (sizes + MHL listing)")
+                        }
                     }
                     .padding(4)
                 } label: { Text(r.isFolder ? "Custom location" : "Card").font(.headline) }
@@ -536,7 +540,7 @@ struct ReceiptDetailView: View {
                 if let drives = r.detail?.drives, !drives.isEmpty {
                     GroupBox {
                         VStack(alignment: .leading, spacing: 12) {
-                            ForEach(drives) { d in DriveRow(drive: d, total: r.files) }
+                            ForEach(drives) { d in DriveRow(drive: d, total: r.files, existsOnly: r.existsOnly) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(4)
                     } label: { Text("Backups").font(.headline) }
@@ -599,6 +603,7 @@ struct InfoRow: View {
 struct DriveRow: View {
     let drive: DriveResult
     let total: Int
+    var existsOnly = false
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: drive.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
@@ -608,8 +613,12 @@ struct DriveRow: View {
                 if let st = drive.status {
                     Text(st).font(.caption.bold()).foregroundStyle(failRed)
                 } else {
-                    Text("\(drive.matched)/\(total) files match by name and exact size · \(drive.mhl_ok)/\(total) in MHL checksum list")
+                    Text(existsOnly ? "\(drive.matched)/\(total) files found (exists check, no checksums)"
+                         : "\(drive.matched)/\(total) files match by name and exact size · \(drive.mhl_ok)/\(total) in MHL checksum list")
                         .font(.caption)
+                    if existsOnly && !drive.wrong_size.isEmpty {
+                        Text("\(drive.wrong_size.count) found with a different size").font(.caption).foregroundStyle(.orange)
+                    }
                 }
                 ForEach(Array(drive.rollFolders.enumerated()), id: \.offset) { i, f in
                     let src = drive.card_folders.flatMap { i < $0.count ? $0[i] : nil }
@@ -636,7 +645,8 @@ struct VerdictHeader: View {
                 .font(.system(size: compact ? 52 : 46, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
             VStack(alignment: .leading, spacing: 3) {
-                Text(record.isFolder ? (record.ok ? "BACKED UP" : "NOT FULLY BACKED UP")
+                Text(record.existsOnly ? (record.ok ? "FILES FOUND" : "FILES MISSING")
+                     : record.isFolder ? (record.ok ? "BACKED UP" : "NOT FULLY BACKED UP")
                      : record.ok ? (record.isPartial ? "CHOSEN FOLDERS OK" : "OK TO ERASE") : "DO NOT ERASE")
                     .font(.system(size: 13, weight: .heavy)).tracking(1.5).opacity(0.9)
                 Text(record.card).font(.system(size: compact ? 30 : 28, weight: .bold, design: .monospaced))

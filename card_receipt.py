@@ -558,6 +558,8 @@ def main():
     #   --source PATH          check any folder instead of a card (repeatable). It passes if every
     #                          file in it is on the --drive drives (name, size and MHL checksum).
     #                          The drive the folder itself is on is left out.
+    #   --exists-only          with --source: only check the files exist on each drive (same
+    #                          place in a folder of the same name, else same name + size anywhere)
     valued = {"--card", "--out-dir", "--screenshot", "--project", "--folder", "--drive", "--source"}
     args, skip = [], False
     for a in sys.argv[1:]:
@@ -618,7 +620,7 @@ def main():
     sources = [os.path.abspath(os.path.expanduser(x)).rstrip("/") or "/" for x in opts("--source")]
     if sources:
         return check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, stamp, now,
-                             shots, cleanup)
+                             shots, cleanup, exists_only="--exists-only" in sys.argv)
     cards, drives, infos = [], [], {}
     for v in vols:
         card, info = is_card(v)
@@ -732,7 +734,121 @@ def main():
     return 0 if all_ok else 1
 
 
-def check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, stamp, now, shots, cleanup):
+def find_named_dirs(vol_root, name, skip_real=None):
+    """Folders called `name` on this drive (up to SEARCH_DEPTH deep), skipping hidden ones."""
+    found = []
+    base_depth = vol_root.rstrip("/").count("/")
+    for dirpath, dirnames, _ in os.walk(vol_root):
+        if dirpath.count("/") - base_depth >= SEARCH_DEPTH:
+            dirnames[:] = []
+            continue
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for d in dirnames:
+            if nfc(d) == nfc(name):
+                full = os.path.join(dirpath, d)
+                if not skip_real or os.path.realpath(full) != skip_real:
+                    found.append(full)
+    return found
+
+
+def check_exists(name, info, drives, src_root, required, unmounted):
+    """--exists-only: is every file in the folder somewhere on each drive? No checksum list needed.
+    Each drive is searched for folders with the same name as the one being checked; a file counts
+    if it's at the same place inside one of them. Files still not found are looked for anywhere on
+    the drive by name and exact size. Size differences are noted but don't fail the check."""
+    lines, problems, drive_results = [], [], []
+    src_files = walk_files(src_root, DEFAULT_IGNORE + ["ascmhl"])
+    total = sum(src_files.values())
+    src_real = os.path.realpath(src_root)
+    lines += [f"FOLDER: {name}", f"  Location:   {src_root}",
+              f"  On:         {info.get('VolumeName') or 'this Mac'} ({info.get('DeviceIdentifier', '?')}, "
+              f"{info.get('FilesystemName', '?')})",
+              f"  Files:      {len(src_files)}", f"  Total:      {total:,} bytes ({human(total)})",
+              "  Check:      files exist on each drive (not compared by checksum)", ""]
+    if not src_files:
+        problems.append("No files found in the folder.")
+    for d in unmounted:
+        problems.append(f"{d}: drive is not mounted.")
+        drive_results.append(empty_drive(d, "Not mounted", list(src_files)))
+    found_on = []
+    for d in drives:
+        vol = os.path.join("/Volumes", d)
+        cands = find_named_dirs(vol, os.path.basename(src_root), skip_real=src_real)
+        where, sizes_differ, used = {}, [], []
+        for c in sorted(cands, key=lambda c: -sum(os.path.exists(os.path.join(c, r)) for r in src_files)):
+            hit = False
+            for rel in src_files:
+                if rel in where:
+                    continue
+                p = os.path.join(c, rel)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                where[rel] = (p, st.st_size)
+                hit = True
+            if hit:
+                used.append(c)
+            if len(where) == len(src_files):
+                break
+        left = {nfc(os.path.basename(r)): r for r in src_files if r not in where}
+        if left:   # look anywhere on the drive by file name + exact size
+            for dirpath, dirnames, filenames in os.walk(vol):
+                dirnames[:] = [x for x in dirnames if not x.startswith(".")]
+                if os.path.realpath(dirpath).startswith(src_real):
+                    continue
+                for f in filenames:
+                    rel = left.get(nfc(f))
+                    if rel is None:
+                        continue
+                    p = os.path.join(dirpath, f)
+                    try:
+                        size = os.stat(p).st_size
+                    except OSError:
+                        continue
+                    if size == src_files[rel]:
+                        where[rel] = (p, size)
+                        del left[nfc(f)]
+                        if os.path.dirname(p) not in used:
+                            used.append(os.path.dirname(p))
+                if not left:
+                    break
+        missing = sorted(r for r in src_files if r not in where)
+        for rel, (p, size) in where.items():
+            if size != src_files[rel]:
+                sizes_differ.append(f"{rel} (folder {src_files[rel]:,} vs drive {size:,})")
+        ok = not missing
+        if ok:
+            found_on.append(d)
+        dest_bytes = sum(size for _, size in where.values())
+        drive_results.append({
+            "drive": d, "ok": ok, "status": None if where or not src_files else "No copy of this folder found",
+            "folder": used[0] if used else "", "folders": used[:20], "card_folders": [],
+            "matched": len(where), "bytes": dest_bytes, "mhl_ok": 0, "mhl_files": [],
+            "copied_by": "", "copied_at": "", "missing": missing, "wrong_size": sizes_differ,
+            "not_in_mhl": [], "mhl_size": []})
+        lines.append(f"{'✅' if ok else '❌'} {d}")
+        for u in used[:20]:
+            lines.append(f"  Folder:     {u}")
+        lines.append(f"  Files:      {len(where)}/{len(src_files)} found")
+        lines.append(f"  Bytes:      {dest_bytes:,}")
+        for m in missing:
+            lines.append(f"     MISSING on drive: {m}")
+            problems.append(f"{d}: MISSING on drive: {m}")
+        for w in sizes_differ:
+            lines.append(f"     note, size differs: {w}")
+        lines.append("")
+    lines.append("FILES IN FOLDER")
+    for rel in sorted(src_files):
+        lines.append(f"  {src_files[rel]:>18,}  {rel}")
+    lines.append("")
+    extra = {"drives": drive_results, "rehash": None, "folders": [], "skipped": [],
+             "card_files": [{"path": r, "size": src_files[r]} for r in sorted(src_files)]}
+    return lines, problems, len(src_files), total, found_on, extra
+
+
+def check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, stamp, now, shots, cleanup,
+                  exists_only=False):
     """--source: check custom folders (not cards) against the picked drives."""
     results, all_ok = [], True
     for src in sources:
@@ -751,12 +867,15 @@ def check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, 
         else:
             drives = [v for v in vols if v != own and not is_card(v)[0]]
         unmounted = [d for d in req if d not in vols]
-        lines, problems, n, total, found_on, extra = check_card(
-            name, info, drives, rehash, card_root=src, required=bool(req), unmounted=unmounted, source=True)
+        if exists_only:
+            lines, problems, n, total, found_on, extra = check_exists(name, info, drives, src, bool(req), unmounted)
+        else:
+            lines, problems, n, total, found_on, extra = check_card(
+                name, info, drives, rehash, card_root=src, required=bool(req), unmounted=unmounted, source=True)
         ok = not problems
         all_ok &= ok
         verdict = "PASS" if ok else "FAIL"
-        header = [f"FOLDER BACKUP RECEIPT  —  {verdict}",
+        header = [f"FOLDER {'EXISTS' if exists_only else 'BACKUP'} RECEIPT  —  {verdict}",
                   f"{now.strftime('%A %d %B %Y, %H:%M:%S')}   on {os.uname().nodename}"]
         if project:
             header.append(f"Project: {project}")
@@ -769,7 +888,9 @@ def check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, 
         if problems:
             header += ["PROBLEMS:"] + [f"  - {p}" for p in problems] + [""]
         else:
-            header += [f"BACKED UP: every file in {name} is on {len(found_on)} drive(s) "
+            header += [f"FILES EXIST: every file in {name} was found on {len(found_on)} drive(s). "
+                       f"Not compared by checksum." if exists_only else
+                       f"BACKED UP: every file in {name} is on {len(found_on)} drive(s) "
                        f"with matching size and an MHL checksum.", ""]
         safe = re.sub(r"[^\w.\- ]+", "_", name).strip() or "folder"
         base = os.path.join(day_dir, f"{stamp}_{safe}_{verdict}")
@@ -782,6 +903,7 @@ def check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, 
             shot_files.append(os.path.basename(dst))
         record = {
             "version": 1, "card": name, "verdict": verdict, "ok": ok, "kind": "folder", "source": src,
+            "exists_only": exists_only,
             "date": now.isoformat(timespec="seconds"), "project": project,
             "host": os.uname().nodename, "files": n, "bytes": total,
             "device": info.get("DeviceIdentifier", ""), "format": info.get("FilesystemName", ""),

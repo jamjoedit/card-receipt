@@ -162,7 +162,8 @@ struct ResultPopupView: View {
                                         if let st = d.status {
                                             Text(st).font(.caption.bold()).foregroundStyle(failRed)
                                         } else {
-                                            Text("\(d.matched)/\(r.record.files) files match · \(d.mhl_ok)/\(r.record.files) checksummed")
+                                            Text(r.record.existsOnly ? "\(d.matched)/\(r.record.files) files found"
+                                                 : "\(d.matched)/\(r.record.files) files match · \(d.mhl_ok)/\(r.record.files) checksummed")
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }
                                     }

@@ -96,6 +96,7 @@ final class CheckRunner: ObservableObject {
             }
         } else {
             for s in sources { args += ["--source", s] }
+            if UserDefaults.standard.bool(forKey: "customExistsOnly") { args.append("--exists-only") }
             appLog("Custom location check: \(sources.joined(separator: " | "))")
         }
         args.append("--no-screenshot")

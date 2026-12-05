@@ -63,6 +63,7 @@ enum CustomLocation {
 struct CustomLocationView: View {
     @EnvironmentObject var runner: CheckRunner
     @AppStorage("customFolder") private var folder = ""
+    @AppStorage("customExistsOnly") private var existsOnly = false
     @State private var dropTargeted = false
 
     var body: some View {
@@ -135,6 +136,16 @@ struct CustomLocationView: View {
                 .disabled(runner.busy || !ok)
                 .help("Verify every file in this folder against the ticked backup drives")
             }
+
+            Toggle(isOn: $existsOnly) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Only check files exist").font(.callout)
+                    Text(existsOnly ? "Passes if every file is on each drive. No checksum list needed."
+                         : "Off: every file must match Silverstack's checksum list too.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch).controlSize(.small)
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard let u = urls.first(where: { CustomLocation.exists($0.path) }) else { return false }

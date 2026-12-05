@@ -63,6 +63,8 @@ struct ReceiptRecord: Codable, Hashable {
     var drives_required: Bool?    // drives were picked in the app and all had to hold the card
     var kind: String?             // "folder" = a custom location, not a card
     var source: String?           // the custom folder's full path
+    var exists_only: Bool?        // folder check: files only had to exist (no checksum list)
+    var existsOnly: Bool { exists_only == true }
 
     var isFolder: Bool { kind == "folder" }
 
