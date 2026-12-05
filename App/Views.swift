@@ -591,12 +591,7 @@ struct ReceiptDetailView: View {
 
                 ForEach(receipt.screenshotURLs, id: \.self) { url in
                     GroupBox {
-                        if let img = NSImage(contentsOf: url) {
-                            Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .onTapGesture { NSWorkspace.shared.open(url) }
-                                .help("Click to open full size")
-                        }
+                        ScreenshotThumb(url: url)
                     } label: { Text("Screenshot").font(.headline) }
                 }
             }
