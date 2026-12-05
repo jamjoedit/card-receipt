@@ -49,7 +49,7 @@ SEARCH_DEPTH = 12          # how deep to look for ascmhl folders on each drive
 # Files on the card that are never compared (system junk). The MHL's own
 # ignore list is added on top of this.
 DEFAULT_IGNORE = [".*", "ascmhl", "*.app", "System Volume Information",
-                  "$RECYCLE.BIN", "Thumbs.db", "desktop.ini"]
+                  "$RECYCLE.BIN", "Thumbs.db", "desktop.ini", "*.textClipping"]
 # -----------------------------------------------------------------------------
 
 NS = {"m": "urn:ASC:MHL:v2.0"}
@@ -132,6 +132,48 @@ def find_ascmhl_dirs(vol_root):
     return found
 
 
+class CIDict(dict):
+    """A dict of file paths that ignores upper/lower case (and Unicode normalisation) on lookup,
+    like macOS drives and exFAT cards do. A card folder called PRIVATE is the same folder as the
+    "private" Silverstack wrote in its copy and checksum list. Keys keep their original spelling."""
+    def __init__(self, *a, **k):
+        super().__init__()
+        self._fold = {}
+        self.update(*a, **k)
+
+    @staticmethod
+    def _f(k):
+        return nfc(k).casefold() if isinstance(k, str) else k
+
+    def _real(self, k):
+        return self._fold.get(self._f(k))
+
+    def __setitem__(self, k, v):
+        f = self._f(k)
+        old = self._fold.get(f)
+        if old is not None and old != k:
+            super().__delitem__(old)
+        self._fold[f] = k
+        super().__setitem__(k, v)
+
+    def __getitem__(self, k):
+        r = self._real(k)
+        if r is None:
+            raise KeyError(k)
+        return super().__getitem__(r)
+
+    def __contains__(self, k):
+        return self._real(k) is not None
+
+    def get(self, k, default=None):
+        r = self._real(k)
+        return default if r is None else super().__getitem__(r)
+
+    def update(self, *a, **k):
+        for key, v in dict(*a, **k).items():
+            self[key] = v
+
+
 def read_mhl(path):
     """Parse one ASC MHL v2 file."""
     root = ET.parse(path).getroot()
@@ -139,7 +181,7 @@ def read_mhl(path):
     tool = root.find("m:creatorinfo/m:tool", NS)
     comment = root.findtext("m:creatorinfo/m:comment", "", NS)
     ignore = [p.text for p in root.findall("m:processinfo/m:ignore/m:pattern", NS) if p.text]
-    hashes = {}
+    hashes = CIDict()
     for h in root.findall("m:hashes/m:hash", NS):
         p = h.find("m:path", NS)
         if p is None or p.text is None:
@@ -215,7 +257,7 @@ def find_backups_on_drive(vol, card, card_files=None, source_root=None):
                 continue
         if not gens:
             continue
-        merged, ignore = {}, set()
+        merged, ignore = CIDict(), set()
         for g in sorted(gens, key=lambda g: g["created"]):
             merged.update(g["hashes"])
             ignore.update(g["ignore"])
@@ -511,7 +553,7 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
                     problems.append(f"Re-hash: {rel} does not match the MHL checksum.")
 
     for d, rolls in backups.items():
-        dest = {b["roll"]: walk_files(b["roll"], ignore) for b in rolls}
+        dest = {b["roll"]: CIDict(walk_files(b["roll"], ignore)) for b in rolls}
         missing, wrong_size, not_in_mhl, mhl_size = [], [], [], []
         dest_bytes = 0
         for rel, size in card_files.items():
