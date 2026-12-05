@@ -46,6 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSAppleEventsUsageDescription</key><string>Card Receipt asks Finder to move receipts to the Trash when macOS refuses to do it directly.</string>
   <key>CardReceiptGitHubRepo</key><string>$GITHUB_REPO</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>local.dit.cardreceipt.trigger</string>

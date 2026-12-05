@@ -331,11 +331,11 @@ final class Library: ObservableObject {
         var files = [r.txtURL] + r.screenshotURLs
         if let j = r.jsonURL { files.append(j) }
         for f in files where fm.fileExists(atPath: f.path) {
-            try fm.trashItem(at: f, resultingItemURL: nil)
+            try Trash.move(f)
         }
         // Remove the day folder too if nothing is left in it.
         let left = ((try? fm.contentsOfDirectory(atPath: r.dayURL.path)) ?? []).filter { !$0.hasPrefix(".") }
-        if left.isEmpty { try? fm.trashItem(at: r.dayURL, resultingItemURL: nil) }
+        if left.isEmpty { try? Trash.move(r.dayURL) }
         if selectedReceiptID == r.id { selectedReceiptID = nil }
         reload()
     }
@@ -343,14 +343,14 @@ final class Library: ObservableObject {
     func trash(folder: Project) throws {
         if folder.isUnfiled {
             // "Unfiled" is the dated folders at the top of the receipts folder: bin just those.
-            for d in folder.days { try FileManager.default.trashItem(at: d.url, resultingItemURL: nil) }
+            for d in folder.days { try Trash.move(d.url) }
             selectedReceiptID = nil
             reload()
             if selectedProject == nil { selectedProjectID = projects.first?.id }
             return
         }
         guard folder.url.standardizedFileURL != rootURL.standardizedFileURL else { return }
-        try FileManager.default.trashItem(at: folder.url, resultingItemURL: nil)
+        try Trash.move(folder.url)
         if activeProjectID.map({ $0.hasPrefix(folder.url.path) }) == true { activeProjectID = nil }
         if selectedProjectID.map({ $0.hasPrefix(folder.url.path) }) == true { selectedProjectID = projects.first?.id }
         selectedReceiptID = nil
