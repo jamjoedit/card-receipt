@@ -6,7 +6,7 @@ import Carbon
 @MainActor
 final class CheckRunner: ObservableObject {
     @Published var busy = false
-    /// The latest check's result, docked at the bottom of the receipts list until dismissed.
+    /// The latest check's result, docked at the top of the receipts list until dismissed.
     @Published var result: CheckResult?
     let library: Library
     let cards: CardWatcher

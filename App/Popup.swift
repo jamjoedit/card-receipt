@@ -297,7 +297,7 @@ struct PartialNote: View {
     }
 }
 
-/// The result card, docked at the bottom of the receipts list after a check.
+/// The result card, docked at the top of the receipts list after a check.
 struct ResultDock: View {
     @EnvironmentObject var runner: CheckRunner
     @EnvironmentObject var lib: Library
@@ -312,7 +312,7 @@ struct ResultDock: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.quaternary))
             .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
-            .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 6)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6)
+            .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

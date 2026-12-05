@@ -36,7 +36,7 @@ struct ContentView: View {
                                    text: "Create a project for each job. Each day's receipts are saved in a dated folder inside it.")
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaInset(edge: .top, spacing: 0) {
                 if let res = runner.result { ResultDock(result: res).id(res.id) }
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 380)
