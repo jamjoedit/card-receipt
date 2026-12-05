@@ -13,6 +13,7 @@ struct ContentView: View {
     @EnvironmentObject var cardsW: CardWatcher
     @AppStorage("drivesCollapsed") private var drivesCollapsed = false
     @AppStorage("customCollapsed") private var customCollapsed = false
+    @State private var topHeight: CGFloat = 400
     @AppStorage("customFolder") private var customFolder = ""
     private var customSummary: String {
         customFolder.isEmpty ? "No folder chosen" : (customFolder as NSString).lastPathComponent
@@ -94,44 +95,58 @@ struct ContentView: View {
 
     var sidebar: some View {
         VStack(spacing: 10) {
-            UpdateBanner()
-            SidebarPanel(title: "CARDS", icon: "sdcard") {
-                Button { cardsW.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Look for cards again")
-            } content: {
-                Button { runner.start() } label: {
-                    HStack {
-                        Image(systemName: "checkmark.seal.fill").font(.title2)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(runner.busy ? "Checking…" : "Check Card").font(.headline)
-                            Text("⌃⌥⌘E from anywhere").font(.caption).opacity(0.85)
+            // Cards, custom location and drives scroll when the window is too short for them, so
+            // the sidebar never grows taller than the window (which pushed everything off screen).
+            ScrollView(.vertical) {
+                    VStack(spacing: 10) {
+                        UpdateBanner()
+                        SidebarPanel(title: "CARDS", icon: "sdcard") {
+                            Button { cardsW.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                                .buttonStyle(.borderless).help("Look for cards again")
+                        } content: {
+                            Button { runner.start() } label: {
+                                HStack {
+                                    Image(systemName: "checkmark.seal.fill").font(.title2)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(runner.busy ? "Checking…" : "Check Card").font(.headline)
+                                        Text("⌃⌥⌘E from anywhere").font(.caption).opacity(0.85)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.vertical, 10).padding(.horizontal, 12)
+                                .foregroundStyle(.white)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(passGreen.gradient))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(runner.busy)
+                            InsertedCardsView()
                         }
-                        Spacer()
+
+                        SidebarPanel(title: "CHECK CUSTOM LOCATION", icon: "folder.badge.questionmark",
+                                     collapsed: $customCollapsed, summary: customSummary) {
+                            EmptyView()
+                        } content: {
+                            CustomLocationView()
+                        }
+
+                        SidebarPanel(title: "BACKUP DRIVES", icon: "externaldrive", collapsed: $drivesCollapsed,
+                                     summary: drivesSummary) {
+                            Text("\(cardsW.requiredDrives.count) ticked")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(cardsW.missingDrives.isEmpty ? Color.secondary : failRed)
+                        } content: {
+                            BackupDrivesView()
+                        }
                     }
-                    .padding(.vertical, 10).padding(.horizontal, 12)
-                    .foregroundStyle(.white)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(passGreen.gradient))
+                    .background(GeometryReader { g in
+                        Color.clear
+                            .onAppear { topHeight = g.size.height }
+                            .onChange(of: g.size.height) { _, h in topHeight = h }
+                    })
                 }
-                .buttonStyle(.plain)
-                .disabled(runner.busy)
-                InsertedCardsView()
-            }
-
-            SidebarPanel(title: "CHECK CUSTOM LOCATION", icon: "folder.badge.questionmark",
-                         collapsed: $customCollapsed, summary: customSummary) {
-                EmptyView()
-            } content: {
-                CustomLocationView()
-            }
-
-            SidebarPanel(title: "BACKUP DRIVES", icon: "externaldrive", collapsed: $drivesCollapsed,
-                         summary: drivesSummary) {
-                Text("\(cardsW.requiredDrives.count) ticked")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(cardsW.missingDrives.isEmpty ? Color.secondary : failRed)
-            } content: {
-                BackupDrivesView()
-            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: topHeight)
+            .layoutPriority(1)
 
             SidebarPanel(title: "PROJECTS", icon: "film.stack") {
                 Button { showNew = true } label: { Image(systemName: "plus") }
@@ -148,7 +163,7 @@ struct ContentView: View {
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, -8)
-                .frame(maxHeight: .infinity)
+                .frame(minHeight: 230, maxHeight: .infinity)
                 Divider()
                 VStack(alignment: .leading, spacing: 2) {
                     Text("NEW RECEIPTS SAVE TO").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
@@ -969,3 +984,4 @@ struct FolderOutcomeRow: View {
         }
     }
 }
+
