@@ -1,13 +1,18 @@
 import Foundation
 import AppKit
 
-/// The receipts "database": plain folders + JSON files in Dropbox.
+/// The receipts "database": plain folders + JSON files in a folder of the user's choosing.
+/// Nothing here is part of the app: updates replace only Card Receipt.app, so each Mac keeps its own
+/// receipts folder (and the choice of it, in its preferences).
 ///   <root>/<Project>/project.json
 ///   <root>/<Project>/<yyyy-MM-dd>/<receipt>.txt / .json / .png
 ///   <root>/<yyyy-MM-dd>/...            (receipts made before projects existed)
 @MainActor
 final class Library: ObservableObject {
-    static let defaultRoot = NSString(string:
+    /// Where a brand-new install keeps receipts (private to this Mac; change it in Settings).
+    static let defaultRoot = NSString(string: "~/Documents/Card Receipts").expandingTildeInPath
+    /// Where builds before 20 kept them when no folder had been chosen.
+    static let legacyRoot = NSString(string:
         "~/Library/CloudStorage/Dropbox/Screenshots/CARD ERASE RECEIPTS").expandingTildeInPath
 
     @Published var rootPath: String {
@@ -33,7 +38,13 @@ final class Library: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        rootPath = d.string(forKey: "rootPath") ?? Library.defaultRoot
+        var root = d.string(forKey: "rootPath")
+        if root == nil {
+            // First launch of this build: a Mac that was already using the old default keeps it.
+            root = FileManager.default.fileExists(atPath: Library.legacyRoot) ? Library.legacyRoot : Library.defaultRoot
+            d.set(root, forKey: "rootPath")
+        }
+        rootPath = root!
         activeProjectID = d.string(forKey: "activeProjectID")
         rehash = d.bool(forKey: "rehash")
         reload()

@@ -11,3 +11,9 @@ list, then saves a PASS/FAIL receipt with a screenshot into project/day folders.
 
 Updates are only installed if they're signed with the owner's private certificate, which is
 never stored in this repository.
+
+## Your receipts stay on your Mac
+
+Receipts and projects are never part of the app or this repository. They're plain folders in the
+receipts folder chosen in Settings (a new install uses `~/Documents/Card Receipts`). An update
+replaces only `Card Receipt.app`, so every Mac keeps its own receipts, projects and settings.

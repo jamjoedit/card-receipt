@@ -12,7 +12,7 @@ It will:
   4. Check every file on the card, by name and exact byte size, against:
        - the copy on each drive, and
        - the checksum list (MHL) Silverstack wrote for that copy.
-  5. Save the screenshot + a text receipt to Dropbox, named PASS or FAIL.
+  5. Save the screenshot + a text receipt, named PASS or FAIL.
   6. Pop a notification (PASS) or a warning alert you must dismiss (FAIL).
 
 Optional: --rehash re-reads every file on the card and compares its xxHash64
@@ -41,8 +41,11 @@ import unicodedata
 import xml.etree.ElementTree as ET
 
 # ---------------------------------------------------------------- settings ---
-RECEIPTS_DIR = os.path.expanduser(
-    "~/Library/CloudStorage/Dropbox/Screenshots/CARD ERASE RECEIPTS")
+# Command-line default only (the app always passes --out-dir): the old Dropbox folder if this Mac
+# has it, else a private folder in Documents.
+RECEIPTS_DIR = os.path.expanduser("~/Library/CloudStorage/Dropbox/Screenshots/CARD ERASE RECEIPTS")
+if not os.path.isdir(RECEIPTS_DIR):
+    RECEIPTS_DIR = os.path.expanduser("~/Documents/Card Receipts")
 CARD_FILESYSTEMS = ("exfat", "msdos", "fat32", "fat16", "fat")  # camera/sound cards
 SKIP_VOLUMES = {"Macintosh HD", "Macintosh HD - Data", "Recovery", "Preboot"}
 SEARCH_DEPTH = 12          # how deep to look for ascmhl folders on each drive
@@ -862,7 +865,7 @@ def main():
                        f"{n} files, {total:,} bytes match on {len(found_on)} drives: {', '.join(found_on)}")
             else:
                 notify(f"❌ {card} — DO NOT ERASE",
-                       f"{len(problems)} problem(s). First: {problems[0]}\n\nReceipt saved to Dropbox.",
+                       f"{len(problems)} problem(s). First: {problems[0]}\n\nReceipt saved.",
                        alert=True)
 
     cleanup()
