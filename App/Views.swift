@@ -166,7 +166,19 @@ struct ContentView: View {
                 .frame(minHeight: 230, maxHeight: .infinity)
                 Divider()
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("NEW RECEIPTS SAVE TO").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text("NEW RECEIPTS SAVE TO").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                        Spacer()
+                        Menu {
+                            Text(lib.rootPath.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                            Text(ReceiptsLocation.kind(of: lib.rootPath))
+                            Divider()
+                            Button("Change Receipts Folder…") { ReceiptsLocation.choose(lib) }
+                            Button("Show Receipts Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([lib.rootURL]) }
+                        } label: { Image(systemName: "folder.badge.gearshape") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("Where this Mac keeps projects and receipts")
+                    }
                     Text(lib.label(for: lib.activeProject) + " › today")
                         .font(.callout.bold()).foregroundStyle(lib.activeProject == nil ? .orange : passGreen)
                         .lineLimit(2)
@@ -748,24 +760,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Receipts folder") {
-                Text(lib.rootPath).font(.callout).textSelection(.enabled).lineLimit(3)
-                HStack {
-                    Button("Choose…") {
-                        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
-                        p.canCreateDirectories = true; p.directoryURL = lib.rootURL
-                        if p.runModal() == .OK, let u = p.url {
-                            if let o = Library.owner(of: u.path), o.id != Library.machineID {
-                                let a = NSAlert()
-                                a.messageText = "That folder belongs to \(o.name)"
-                                a.informativeText = "Each Mac keeps its own receipts, so this Mac can't use another Mac's folder. Choose or create a different folder."
-                                a.runModal()
-                            } else {
-                                lib.rootPath = u.path
-                            }
-                        }
-                    }
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([lib.rootURL]) }
-                }
+                ReceiptsLocationView()
             }
             Section("Checking") {
                 Toggle("Re-hash the card against Silverstack's checksums (slower, needs xxhsum)", isOn: $lib.rehash)

@@ -141,6 +141,7 @@ struct MenuContent: View {
         }
         Divider()
         Button("Open Receipts Window…") { AppState.shared.showMain() }
+        Button("Change Receipts Folder…") { ReceiptsLocation.choose(lib) }
         SettingsLink { Text("Settings…") }
             .simultaneousGesture(TapGesture().onEnded { NSApp.activate(ignoringOtherApps: true) })
         Button("About Card Receipt") { showAbout() }

@@ -19,6 +19,47 @@ final class Library: ObservableObject {
         didSet { UserDefaults.standard.set(rootPath, forKey: "rootPath"); Library.claim(rootPath); reload() }
     }
 
+    // MARK: Moving the receipts folder
+
+    /// Projects and dated folders at the top of the receipts folder (what "Move Them" moves).
+    func movableItems() -> [URL] {
+        let items = (try? FileManager.default.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: [.isDirectoryKey],
+                                                                   options: [.skipsHiddenFiles])) ?? []
+        return items.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+    }
+
+    /// Switches this Mac to `newPath`, moving the projects and dated folders there if asked.
+    /// Anything whose name is already taken in the new folder is left where it was.
+    func relocate(to newPath: String, moving: Bool) {
+        let fm = FileManager.default
+        let oldRoot = rootURL.standardizedFileURL.path
+        let newURL = URL(fileURLWithPath: newPath, isDirectory: true)
+        try? fm.createDirectory(at: newURL, withIntermediateDirectories: true)
+        var left: [String] = [], failed: [String] = []
+        if moving {
+            for item in movableItems() {
+                let dst = newURL.appendingPathComponent(item.lastPathComponent, isDirectory: true)
+                if fm.fileExists(atPath: dst.path) { left.append(item.lastPathComponent); continue }
+                do { try fm.moveItem(at: item, to: dst) } catch { failed.append(item.lastPathComponent) }
+            }
+            appLog("Moved receipts from \(oldRoot) to \(newPath); left \(left), failed \(failed)")
+        }
+        let active = activeProjectID
+        rootPath = newURL.standardizedFileURL.path
+        if moving, let a = active, a.hasPrefix(oldRoot + "/") {
+            activeProjectID = rootPath + a.dropFirst(oldRoot.count)
+        } else if !moving {
+            activeProjectID = nil
+        }
+        reload()
+        selectedProjectID = activeProject?.id ?? projects.first(where: { !$0.isUnfiled })?.id ?? projects.first?.id
+        selectedReceiptID = nil
+        if !left.isEmpty || !failed.isEmpty {
+            errorMessage = (left.isEmpty ? "" : "Not moved, already in the new folder: \(left.joined(separator: ", ")). ")
+                + (failed.isEmpty ? "" : "Couldn't move: \(failed.joined(separator: ", ")).")
+        }
+    }
+
     // MARK: Which Mac a receipts folder belongs to
 
     struct Owner: Codable { var id: String; var name: String; var claimed: String }
