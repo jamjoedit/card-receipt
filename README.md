@@ -15,5 +15,7 @@ never stored in this repository.
 ## Your receipts stay on your Mac
 
 Receipts and projects are never part of the app or this repository. They're plain folders in the
-receipts folder chosen in Settings (a new install uses `~/Documents/Card Receipts`). An update
+receipts folder chosen in Settings (a new install uses `~/Documents/Card Receipts`). Each Mac
+claims its folder, and never shows or changes a folder another Mac has claimed (for example one
+synced through a shared Dropbox). An update
 replaces only `Card Receipt.app`, so every Mac keeps its own receipts, projects and settings.

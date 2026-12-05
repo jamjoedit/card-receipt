@@ -753,7 +753,16 @@ struct SettingsView: View {
                     Button("Choose…") {
                         let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
                         p.canCreateDirectories = true; p.directoryURL = lib.rootURL
-                        if p.runModal() == .OK, let u = p.url { lib.rootPath = u.path }
+                        if p.runModal() == .OK, let u = p.url {
+                            if let o = Library.owner(of: u.path), o.id != Library.machineID {
+                                let a = NSAlert()
+                                a.messageText = "That folder belongs to \(o.name)"
+                                a.informativeText = "Each Mac keeps its own receipts, so this Mac can't use another Mac's folder. Choose or create a different folder."
+                                a.runModal()
+                            } else {
+                                lib.rootPath = u.path
+                            }
+                        }
                     }
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([lib.rootURL]) }
                 }

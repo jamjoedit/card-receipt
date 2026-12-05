@@ -48,6 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appLog("Launch: screen recording preflight=\(allowed) app=\(Bundle.main.bundlePath)")
             if !allowed { CGRequestScreenCaptureAccess() }
             OffloadTrigger.installScript()
+            if let note = Library.switchedNotice {
+                Library.switchedNotice = nil
+                Popup.shared.show(MessagePopupView(icon: "lock.shield", title: "This Mac has its own receipts",
+                    message: note, onDone: { Popup.shared.close() }), width: 400)
+            }
             state.updater.runner = state.runner
             state.updater.start()
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,

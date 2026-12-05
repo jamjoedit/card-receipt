@@ -16,7 +16,49 @@ final class Library: ObservableObject {
         "~/Library/CloudStorage/Dropbox/Screenshots/CARD ERASE RECEIPTS").expandingTildeInPath
 
     @Published var rootPath: String {
-        didSet { UserDefaults.standard.set(rootPath, forKey: "rootPath"); reload() }
+        didSet { UserDefaults.standard.set(rootPath, forKey: "rootPath"); Library.claim(rootPath); reload() }
+    }
+
+    // MARK: Which Mac a receipts folder belongs to
+
+    struct Owner: Codable { var id: String; var name: String; var claimed: String }
+    static let ownerFileName = ".card-receipt-owner.json"
+    /// Shown once after launch when this Mac was moved to its own folder.
+    static var switchedNotice: String?
+
+    /// A stable ID for this Mac (its hardware UUID).
+    static let machineID: String = {
+        var uuid: uuid_t = (0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+        var wait = timespec(tv_sec: 1, tv_nsec: 0)
+        if gethostuuid(&uuid, &wait) == 0 { return UUID(uuid: uuid).uuidString }
+        return Host.current().localizedName ?? "this-mac"
+    }()
+    static var machineName: String { Host.current().localizedName ?? "this Mac" }
+
+    static func owner(of root: String) -> Owner? {
+        let url = URL(fileURLWithPath: root).appendingPathComponent(ownerFileName)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Owner.self, from: data)
+    }
+
+    /// Marks the folder as this Mac's, unless another Mac already has it.
+    static func claim(_ root: String) {
+        if owner(of: root) != nil { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: root, withIntermediateDirectories: true)
+        let o = Owner(id: machineID, name: machineName, claimed: ISO8601DateFormatter().string(from: Date()))
+        if let data = try? JSONEncoder().encode(o) {
+            try? data.write(to: URL(fileURLWithPath: root).appendingPathComponent(ownerFileName))
+        }
+    }
+
+    /// "<folder> - <Mac name>" beside a folder another Mac owns (so it's still backed up if that's Dropbox).
+    static func ownFolder(besides root: String) -> String {
+        let url = URL(fileURLWithPath: root)
+        let safe = machineName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let mine = url.deletingLastPathComponent().appendingPathComponent("\(url.lastPathComponent) - \(safe)").path
+        if let o = owner(of: mine), o.id != machineID { return defaultRoot }
+        return mine
     }
     @Published var activeProjectID: String? {
         didSet { UserDefaults.standard.set(activeProjectID, forKey: "activeProjectID") }
@@ -44,6 +86,18 @@ final class Library: ObservableObject {
             root = FileManager.default.fileExists(atPath: Library.legacyRoot) ? Library.legacyRoot : Library.defaultRoot
             d.set(root, forKey: "rootPath")
         }
+        // Each Mac keeps its own receipts: a folder another Mac has claimed (seen through a shared
+        // Dropbox) is never used here. This Mac gets its own folder beside it instead.
+        if let owner = Library.owner(of: root!), owner.id != Library.machineID {
+            let mine = Library.ownFolder(besides: root!)
+            Library.switchedNotice = "Receipts on this Mac are now kept in “\(URL(fileURLWithPath: mine).lastPathComponent)”. "
+                + "“\(URL(fileURLWithPath: root!).lastPathComponent)” belongs to \(owner.name), so this Mac no longer shows or changes it."
+            appLog("Receipts folder \(root!) belongs to \(owner.name); using \(mine)")
+            root = mine
+            d.set(root, forKey: "rootPath")
+            d.removeObject(forKey: "activeProjectID")
+        }
+        Library.claim(root!)
         rootPath = root!
         activeProjectID = d.string(forKey: "activeProjectID")
         rehash = d.bool(forKey: "rehash")
