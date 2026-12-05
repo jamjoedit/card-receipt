@@ -344,6 +344,45 @@ def screenshot(base):
     return [p for p in paths if os.path.exists(p) and os.path.getsize(p) > 0]
 
 
+def failed_files(drive_results, exists_only=False):
+    """{file: [reason, ...]} for every file that failed on some drive."""
+    def rel(x):
+        return x.rsplit(" (", 1)[0] if x.endswith(")") and " (" in x else x
+    bad = {}
+    for dr in drive_results:
+        unlisted = set(dr["not_in_mhl"])
+        for m in dr["missing"]:
+            why = dr.get("status") or ("no Silverstack copy found (not in any checksum list)"
+                                       if m in unlisted else "missing")
+            bad.setdefault(m, []).append(f"{dr['drive']}: {why}")
+        if not exists_only:
+            for w in dr["wrong_size"]:
+                bad.setdefault(rel(w), []).append(f"{dr['drive']}: different size")
+        miss = set(dr["missing"])
+        for m in dr["not_in_mhl"]:
+            if m not in miss:
+                bad.setdefault(m, []).append(f"{dr['drive']}: not in checksum list")
+        for w in dr["mhl_size"]:
+            bad.setdefault(rel(w), []).append(f"{dr['drive']}: checksum list size differs")
+    return bad
+
+
+def file_sections(files, drive_results, exists_only=False, what="ON CARD"):
+    """FAILED and VERIFIED file lists for the text receipt (one FILES list when all passed)."""
+    bad = failed_files(drive_results, exists_only)
+    if not bad:
+        return [f"FILES {what}  (all verified)"] + [f"  ✅ {files[r]:>18,}  {r}" for r in sorted(files)] + [""]
+    out = [f"❌ FAILED  ({sum(1 for r in files if r in bad)} files)"]
+    for r in sorted(files):
+        if r in bad:
+            out.append(f"  ❌ {files[r]:>18,}  {r}")
+            out += [f"        {why}" for why in bad[r]]
+    good = [r for r in sorted(files) if r not in bad]
+    out += ["", f"✅ VERIFIED  ({len(good)} files, {human(sum(files[r] for r in good))})"]
+    out += [f"  ✅ {files[r]:>18,}  {r}" for r in good]
+    return out + [""]
+
+
 def empty_drive(d, status, card_files):
     return {"drive": d, "ok": False, "status": status, "folder": "", "folders": [], "card_folders": [],
             "matched": 0, "bytes": 0, "mhl_ok": 0, "mhl_files": [], "copied_by": "", "copied_at": "",
@@ -490,11 +529,12 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
                 problems.append(f"{d}: {label}: {i}")
         lines.append("")
 
-    lines.append("FILES IN FOLDER" if source else "FILES ON CARD")
-    for rel in sorted(card_files):
-        extra = f"   rehash {rehash_ok[rel]}" if rehash_ok else ""
-        lines.append(f"  {card_files[rel]:>18,}  {rel}{extra}")
-    lines.append("")
+    lines += file_sections(card_files, drive_results, what="IN FOLDER" if source else "ON CARD")
+    if rehash_ok:
+        lines.append("RE-HASH")
+        for rel in sorted(card_files):
+            lines.append(f"  {rehash_ok[rel]:<10} {rel}")
+        lines.append("")
     extra = {"drives": drive_results, "rehash": rehash_ok, "folders": folders,
              "skipped": [{"path": t, "files": n, "bytes": b} for t, (n, b) in sorted(skipped.items())],
              "card_files": [{"path": r, "size": card_files[r]} for r in sorted(card_files)]}
@@ -838,10 +878,7 @@ def check_exists(name, info, drives, src_root, required, unmounted):
         for w in sizes_differ:
             lines.append(f"     note, size differs: {w}")
         lines.append("")
-    lines.append("FILES IN FOLDER")
-    for rel in sorted(src_files):
-        lines.append(f"  {src_files[rel]:>18,}  {rel}")
-    lines.append("")
+    lines += file_sections(src_files, drive_results, exists_only=True, what="IN FOLDER")
     extra = {"drives": drive_results, "rehash": None, "folders": [], "skipped": [],
              "card_files": [{"path": r, "size": src_files[r]} for r in sorted(src_files)]}
     return lines, problems, len(src_files), total, found_on, extra

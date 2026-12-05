@@ -180,3 +180,58 @@ enum Fmt {
         return name
     }
 }
+
+// MARK: - Per-file results (what failed and what passed)
+
+struct FileOutcome: Identifiable, Hashable {
+    var path: String
+    var size: Int64
+    var reasons: [String]      // why it failed, e.g. "BACKUP_DRIVE: missing"; empty = verified
+    var notes: [String]        // warnings that don't fail it (size differs in an exists-only check)
+    var id: String { path }
+    var folder: String { (path as NSString).deletingLastPathComponent }
+    var name: String { (path as NSString).lastPathComponent }
+}
+
+struct FolderOutcome: Identifiable, Hashable {
+    var folder: String
+    var files: [FileOutcome]
+    var id: String { folder }
+    var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
+}
+
+extension ReceiptRecord {
+    /// Every checked file, with the reasons (per drive) it failed. A file passes only if every drive has it.
+    var fileOutcomes: [FileOutcome] {
+        guard let d = detail else { return [] }
+        func rel(_ s: String) -> String {   // "path (card 1 vs drive 2)" → "path"
+            if let r = s.range(of: " (", options: .backwards), s.hasSuffix(")") { return String(s[..<r.lowerBound]) }
+            return s
+        }
+        var reasons: [String: [String]] = [:], notes: [String: [String]] = [:]
+        for dr in d.drives {
+            let unlisted = Set(dr.not_in_mhl)
+            for m in dr.missing {
+                let why = dr.status ?? (unlisted.contains(m) ? "no Silverstack copy found (not in any checksum list)" : "missing")
+                reasons[m, default: []].append("\(dr.drive): \(why)")
+            }
+            for w in dr.wrong_size {
+                if existsOnly { notes[rel(w), default: []].append("\(dr.drive): different size") }
+                else { reasons[rel(w), default: []].append("\(dr.drive): different size") }
+            }
+            let missing = Set(dr.missing)
+            for m in dr.not_in_mhl where !missing.contains(m) {
+                reasons[m, default: []].append("\(dr.drive): not in Silverstack's checksum list")
+            }
+            for w in dr.mhl_size { reasons[rel(w), default: []].append("\(dr.drive): checksum list size differs") }
+        }
+        return d.card_files.map { FileOutcome(path: $0.path, size: $0.size, reasons: reasons[$0.path] ?? [],
+                                              notes: notes[$0.path] ?? []) }
+    }
+}
+
+func groupByFolder(_ files: [FileOutcome]) -> [FolderOutcome] {
+    Dictionary(grouping: files, by: \.folder)
+        .map { FolderOutcome(folder: $0.key, files: $0.value.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) }
+        .sorted { $0.folder.localizedStandardCompare($1.folder) == .orderedAscending }
+}

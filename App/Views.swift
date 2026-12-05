@@ -557,19 +557,7 @@ struct ReceiptDetailView: View {
 
                 if let files = r.detail?.card_files, !files.isEmpty {
                     GroupBox {
-                        DisclosureGroup("\(files.count) files") {
-                            VStack(alignment: .leading, spacing: 2) {
-                                ForEach(files, id: \.path) { f in
-                                    HStack {
-                                        Text(f.path).font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                        Spacer()
-                                        Text(Fmt.exact(f.size)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            .textSelection(.enabled)
-                            .padding(.top, 6)
-                        }
+                        FileResultsView(record: r).padding(4)
                     } label: { Text(r.isFolder ? "Files in folder" : "Files on card").font(.headline) }
                 }
 
@@ -866,4 +854,98 @@ struct MoveToDaySheet: View {
 
 func deleteTitle(_ f: Project) -> String {
     f.isUnfiled ? "Delete All Unfiled Receipts…" : f.isSubfolder ? "Delete Folder…" : "Delete Project…"
+}
+
+// MARK: - Failed (red) and verified (green) files
+
+struct FileResultsView: View {
+    let record: ReceiptRecord
+    var body: some View {
+        let all = record.fileOutcomes
+        let failed = all.filter { !$0.reasons.isEmpty }
+        let passed = all.filter { $0.reasons.isEmpty }
+        VStack(alignment: .leading, spacing: 12) {
+            if !failed.isEmpty {
+                OutcomeSection(title: "Failed", files: failed, color: failRed,
+                               icon: "xmark.octagon.fill", expanded: true)
+            }
+            if !passed.isEmpty {
+                OutcomeSection(title: failed.isEmpty ? "Verified" : "Verified (these are fine)", files: passed,
+                               color: passGreen, icon: "checkmark.seal.fill", expanded: false)
+            }
+        }
+    }
+}
+
+struct OutcomeSection: View {
+    let title: String
+    let files: [FileOutcome]
+    let color: Color
+    let icon: String
+    let expanded: Bool
+    var body: some View {
+        let groups = groupByFolder(files)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                Text(title.uppercased()).font(.system(size: 12, weight: .heavy)).tracking(0.8)
+                Spacer()
+                Text("\(files.count) file\(files.count == 1 ? "" : "s") · \(Fmt.bytes(files.reduce(0) { $0 + $1.size }))")
+                    .font(.callout.monospacedDigit().bold())
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(color.gradient))
+
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(groups) { g in FolderOutcomeRow(group: g, color: color, startExpanded: expanded) }
+            }
+            .padding(.horizontal, 6)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(color.opacity(0.35)))
+    }
+}
+
+struct FolderOutcomeRow: View {
+    let group: FolderOutcome
+    let color: Color
+    @State private var open: Bool
+    init(group: FolderOutcome, color: Color, startExpanded: Bool) {
+        self.group = group; self.color = color
+        _open = State(initialValue: startExpanded)
+    }
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(group.files) { f in
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack {
+                            Text(f.name).font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(Fmt.exact(f.size)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                        }
+                        ForEach(f.reasons, id: \.self) { r in
+                            Text(r).font(.caption2.bold()).foregroundStyle(failRed)
+                        }
+                        ForEach(f.notes, id: \.self) { n in
+                            Text(n).font(.caption2).foregroundStyle(.orange)
+                        }
+                    }
+                }
+            }
+            .textSelection(.enabled)
+            .padding(.leading, 4).padding(.vertical, 4)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "folder.fill").foregroundStyle(color)
+                Text(group.folder.isEmpty ? "(top level)" : group.folder)
+                    .font(.callout).lineLimit(1).truncationMode(.head)
+                    .help(group.folder)
+                Spacer()
+                Text("\(group.files.count)").font(.callout.monospacedDigit().bold()).foregroundStyle(color)
+            }
+        }
+    }
 }

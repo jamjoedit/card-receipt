@@ -171,6 +171,17 @@ struct ResultPopupView: View {
                             }
                         }
                         if r.record.isPartial { PartialNote(record: r.record) }
+                        if !r.record.ok {
+                            let outs = r.record.fileOutcomes
+                            let good = outs.filter { $0.reasons.isEmpty }.count
+                            if !outs.isEmpty {
+                                HStack(spacing: 14) {
+                                    Label("\(good) verified", systemImage: "checkmark.circle.fill").foregroundStyle(passGreen)
+                                    Label("\(outs.count - good) failed", systemImage: "xmark.circle.fill").foregroundStyle(failRed)
+                                }
+                                .font(.callout.bold())
+                            }
+                        }
                         ForEach(Array(r.record.problems.prefix(4).enumerated()), id: \.offset) { _, p in
                             Label(p, systemImage: "exclamationmark.triangle.fill")
                                 .font(.callout).foregroundStyle(failRed).lineLimit(2)
