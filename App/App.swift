@@ -105,7 +105,7 @@ struct CardReceiptApp: App {
                 RecentReceiptsMenu().environmentObject(AppState.shared.library)
                 DrivesMenu().environmentObject(AppState.shared.cards)
                 Divider()
-                Button("Drive Catalogs…") { CatalogWindow.show() }
+                Button("Drive Catalogues…") { CatalogWindow.show() }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
             }
             CommandGroup(after: .newItem) {
@@ -133,7 +133,7 @@ struct MenuContent: View {
         }
         Button("Check Custom Location…") { CustomLocation.chooseAndCheck() }
             .disabled(runner.busy)
-        Button("Drive Catalogs…") { CatalogWindow.show() }
+        Button("Drive Catalogues…") { CatalogWindow.show() }
         Divider()
         RecentReceiptsMenu()
         DrivesMenu()

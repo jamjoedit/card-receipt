@@ -420,6 +420,16 @@ struct BackupDrivesView: View {
                  : "Every ticked drive must have the card.")
                 .font(.caption).foregroundStyle(cardsW.requiredDrives.isEmpty ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if !cardsW.drives.isEmpty || !cardsW.missingDrives.isEmpty {
+                HStack {
+                    Spacer()
+                    Text("CATALOGUE\nDRIVE")
+                        .font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).lineSpacing(-1).fixedSize().frame(width: 52)
+                        .help("Click a drive's icon below to save a list of every folder and file on it")
+                }
+                .padding(.bottom, -4)
+            }
             ForEach(cardsW.drives) { d in
                 row(d.name, detail: "\(Fmt.bytes(d.size)) · \(Fmt.bytes(d.free ?? 0)) free", mounted: true)
             }
@@ -449,7 +459,7 @@ struct BackupDrivesView: View {
         }
         .buttonStyle(.plain)
         .help(on ? "Stop requiring \(name)" : "Require every card to be on \(name)")
-        DriveCatalogButton(drive: name, mounted: mounted)
+        DriveCatalogButton(drive: name, mounted: mounted).frame(width: 52)
         }
     }
 }

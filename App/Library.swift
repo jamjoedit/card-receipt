@@ -213,7 +213,7 @@ final class Library: ObservableObject {
                                                  options: [.skipsHiddenFiles])) ?? []
         for url in items where url.hasDirectoryPath {
             let name = url.lastPathComponent
-            if name == CatalogFile.folderName { continue }
+            if CatalogFile.isCatalogFolder(name) { continue }
             if Fmt.dayFolder.date(from: name) != nil {
                 unfiledDays.append(Library.loadDay(url))
                 continue
@@ -239,7 +239,7 @@ final class Library: ObservableObject {
         var days: [Day] = [], children: [Project] = []
         let subs = ((try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil,
                                                  options: [.skipsHiddenFiles])) ?? []).filter { $0.hasDirectoryPath }
-        for sub in subs where sub.lastPathComponent != CatalogFile.folderName {
+        for sub in subs where !CatalogFile.isCatalogFolder(sub.lastPathComponent) {
             if Fmt.dayFolder.date(from: sub.lastPathComponent) != nil {
                 days.append(loadDay(sub))
             } else if depth < 6 {

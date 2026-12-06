@@ -410,6 +410,7 @@ struct ProjectReceiptsView: View {
             .padding(14)
 
             Divider()
+            ProjectCataloguesView(project: project)
 
             if !project.receipts.isEmpty && filteredDays.isEmpty {
                 EmptyStateView(icon: filter == "failed" ? "checkmark.seal" : "line.3.horizontal.decrease.circle",

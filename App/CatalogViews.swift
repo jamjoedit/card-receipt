@@ -16,7 +16,7 @@ struct CatalogsView: View {
         NavigationSplitView {
             List(selection: $store.selection) {
                 if store.catalogs.isEmpty {
-                    Text("No catalogs yet. Use the catalog button next to a drive in Backup Drives.")
+                    Text("No catalogues yet. Use the catalogue button next to a drive in Backup Drives.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(groups, id: \.0) { project, items in
@@ -41,11 +41,11 @@ struct CatalogsView: View {
                 CatalogBrowserView(info: info, mounted: isMounted(info.header.drive))
                     .id(info.url.path + info.header.scanned)
             } else {
-                EmptyStateView(icon: "externaldrive.badge.magnifyingglass", title: "Drive Catalogs",
-                               text: "Pick a catalog to browse a drive, even when it's unplugged, or search every catalog at the top right.")
+                EmptyStateView(icon: "externaldrive.badge.magnifyingglass", title: "Drive Catalogues",
+                               text: "Pick a catalogue to browse a drive, even when it's unplugged, or search every catalogue at the top right.")
             }
         }
-        .searchable(text: $query, placement: .toolbar, prompt: "Search all catalogs")
+        .searchable(text: $query, placement: .toolbar, prompt: "Search all catalogues")
         .alert(store.message ?? "", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK") { store.message = nil }
         }
@@ -54,12 +54,12 @@ struct CatalogsView: View {
     func isMounted(_ drive: String) -> Bool { cardsW.drives.contains { $0.name == drive } }
 
     @ViewBuilder func menu(for c: CatalogInfo) -> some View {
-        Button("Update Catalog Now") { store.catalog([c.header.drive]) }
+        Button("Update Catalogue Now") { store.catalog([c.header.drive]) }
             .disabled(!isMounted(c.header.drive) || store.isBusy(c.header.drive))
         Button("Export as CSV…") { store.exportCSV(c) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.url]) }
         Divider()
-        Button("Move Catalog to Trash", role: .destructive) { store.trash(c) }
+        Button("Move Catalogue to Trash", role: .destructive) { store.trash(c) }
     }
 
     @ViewBuilder var scanFooter: some View {
@@ -98,12 +98,12 @@ struct CatalogListRow: View {
             }
         }
         .padding(.vertical, 2)
-        .help(mounted ? "Plugged in" : "Not plugged in: browsing the saved catalog")
+        .help(mounted ? "Plugged in" : "Not plugged in: browsing the saved catalogue")
     }
 }
 
 /// One row of the folder being browsed.
-struct CatalogRow: Identifiable, Hashable {
+struct CatalogRow: Identifiable {
     var id: Int
     var name: String
     var path: String
@@ -111,6 +111,22 @@ struct CatalogRow: Identifiable, Hashable {
     var size: Int64
     var files: Int
     var modified: Date
+    /// For the dropdown view: what's inside this folder, built only when it's opened.
+    var catalog: LoadedCatalog?
+    var sort: [KeyPathComparator<CatalogRow>] = []
+    var kids: [CatalogRow]? {
+        guard isDir, let c = catalog, let inside = c.children[path], !inside.isEmpty else { return nil }
+        return CatalogRow.rows(c, inside, sort: sort)
+    }
+
+    static func rows(_ c: LoadedCatalog, _ idx: [Int], sort: [KeyPathComparator<CatalogRow>]) -> [CatalogRow] {
+        idx.map { i in
+            CatalogRow(id: i, name: c.name(i), path: c.paths[i], isDir: c.isDir[i],
+                       size: c.isDir[i] ? (c.folderBytes[c.paths[i]] ?? 0) : c.sizes[i],
+                       files: c.isDir[i] ? (c.folderFiles[c.paths[i]] ?? 0) : 1, modified: c.date(i),
+                       catalog: c, sort: sort)
+        }.sorted(using: sort)
+    }
 }
 
 struct CatalogBrowserView: View {
@@ -121,54 +137,66 @@ struct CatalogBrowserView: View {
     @State private var failed = false
     @State private var sort = [KeyPathComparator(\CatalogRow.name, comparator: .localizedStandard)]
     @State private var picked = Set<Int>()
+    /// true = folders open as dropdowns in place; false = double-click into each folder.
+    @AppStorage("catalogueDropdowns") private var dropdowns = true
 
     var rows: [CatalogRow] {
         guard let c = catalog else { return [] }
-        let r = (c.children[store.browsePath] ?? []).map { i in
-            CatalogRow(id: i, name: c.name(i), path: c.paths[i], isDir: c.isDir[i],
-                       size: c.isDir[i] ? (c.folderBytes[c.paths[i]] ?? 0) : c.sizes[i],
-                       files: c.isDir[i] ? (c.folderFiles[c.paths[i]] ?? 0) : 1, modified: c.date(i))
+        return CatalogRow.rows(c, c.children[store.browsePath] ?? [], sort: sort)
+    }
+
+    /// Row for a catalogue entry, wherever it is in the tree.
+    func row(_ i: Int) -> CatalogRow? {
+        guard let c = catalog, c.paths.indices.contains(i) else { return nil }
+        return CatalogRow.rows(c, [i], sort: []).first
+    }
+
+    @TableColumnBuilder<CatalogRow, KeyPathComparator<CatalogRow>>
+    var columns: some TableColumnContent<CatalogRow, KeyPathComparator<CatalogRow>> {
+        TableColumn("Name", value: \.name, comparator: .localizedStandard) { r in
+            Label(r.name, systemImage: r.isDir ? "folder.fill" : "doc")
+                .labelStyle(CatalogIconLabel(isDir: r.isDir))
         }
-        return r.sorted(using: sort)
+        TableColumn("Size", value: \.size) { r in
+            Text(Fmt.bytes(r.size)).monospacedDigit().foregroundStyle(.secondary)
+        }.width(min: 70, ideal: 90)
+        TableColumn("Files", value: \.files) { r in
+            Text(r.isDir ? r.files.formatted() : "").monospacedDigit().foregroundStyle(.secondary)
+        }.width(min: 50, ideal: 70)
+        TableColumn("Modified", value: \.modified) { r in
+            Text(r.modified.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+        }.width(min: 120, ideal: 150)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            breadcrumb
+            HStack(spacing: 0) { breadcrumb; Spacer(minLength: 8); viewToggle }
             Divider()
             if let _ = catalog {
-                Table(rows, selection: $picked, sortOrder: $sort) {
-                    TableColumn("Name", value: \.name, comparator: .localizedStandard) { r in
-                        Label(r.name, systemImage: r.isDir ? "folder.fill" : "doc")
-                            .labelStyle(CatalogIconLabel(isDir: r.isDir))
+                Group {
+                    if dropdowns {
+                        Table(rows, children: \.kids, selection: $picked, sortOrder: $sort) { columns }
+                    } else {
+                        Table(rows, selection: $picked, sortOrder: $sort) { columns }
                     }
-                    TableColumn("Size", value: \.size) { r in
-                        Text(Fmt.bytes(r.size)).monospacedDigit().foregroundStyle(.secondary)
-                    }.width(min: 70, ideal: 90)
-                    TableColumn("Files", value: \.files) { r in
-                        Text(r.isDir ? r.files.formatted() : "").monospacedDigit().foregroundStyle(.secondary)
-                    }.width(min: 50, ideal: 70)
-                    TableColumn("Modified", value: \.modified) { r in
-                        Text(r.modified.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
-                    }.width(min: 120, ideal: 150)
                 }
                 .contextMenu(forSelectionType: Int.self) { ids in
-                    if let i = ids.first, let r = rows.first(where: { $0.id == i }) {
-                        if r.isDir { Button("Open") { store.browsePath = r.path } }
+                    if let i = ids.first, let r = row(i) {
+                        if r.isDir { Button("Open This Folder") { store.browsePath = r.path; picked = [] } }
                         Button("Show in Finder") { reveal(r.path) }.disabled(!mounted)
                         Button("Copy Path") { copy(r.path) }
                     }
                 } primaryAction: { ids in
-                    guard let i = ids.first, let r = rows.first(where: { $0.id == i }) else { return }
+                    guard let i = ids.first, let r = row(i) else { return }
                     if r.isDir { store.browsePath = r.path; picked = [] } else if mounted { reveal(r.path) }
                 }
             } else if failed {
-                EmptyStateView(icon: "exclamationmark.triangle", title: "Couldn't read this catalog",
+                EmptyStateView(icon: "exclamationmark.triangle", title: "Couldn't read this catalogue",
                                text: "Try updating it with the drive plugged in.")
             } else {
-                ProgressView("Opening catalog…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView("Opening catalogue…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: info.url) {
@@ -192,7 +220,7 @@ struct CatalogBrowserView: View {
             Spacer()
             Button { store.catalog([info.header.drive]) } label: { Label("Update", systemImage: "arrow.clockwise") }
                 .disabled(!mounted || store.isBusy(info.header.drive))
-                .help(mounted ? "Catalog this drive again" : "Plug the drive in to update its catalog")
+                .help(mounted ? "Catalogue this drive again" : "Plug the drive in to update its catalogue")
             Button { store.exportCSV(info) } label: { Label("Export CSV…", systemImage: "square.and.arrow.up") }
         }
         .padding(14)
@@ -211,6 +239,16 @@ struct CatalogBrowserView: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 7)
         }
+    }
+
+    var viewToggle: some View {
+        Picker("View", selection: $dropdowns) {
+            Label("Dropdowns", systemImage: "list.bullet.indent").tag(true)
+            Label("Folders", systemImage: "folder").tag(false)
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+        .help("Dropdowns: open folders in place with the arrows. Folders: double-click into each folder.")
+        .padding(.trailing, 14)
     }
 
     func reveal(_ path: String) {
@@ -249,8 +287,8 @@ struct CatalogSearchView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 if searching { ProgressView().controlSize(.small) }
-                Text(searching ? "Searching \(store.catalogs.count) catalogs…"
-                     : total == 0 ? "Nothing called “\(query)” in any catalog."
+                Text(searching ? "Searching \(store.catalogs.count) catalogues…"
+                     : total == 0 ? "Nothing called “\(query)” in any catalogue."
                      : "\(total.formatted()) found on \(Set(hits.map(\.drive)).count) drive(s)"
                         + (total > hits.count ? " · showing the first \(hits.count.formatted())" : ""))
                     .font(.callout).foregroundStyle(.secondary)
@@ -281,7 +319,7 @@ struct CatalogSearchView: View {
             }
             .contextMenu(forSelectionType: String.self) { ids in
                 if let h = hits.first(where: { ids.contains($0.id) }) {
-                    Button("Show in Catalog") { onBrowse(h) }
+                    Button("Show in Catalogue") { onBrowse(h) }
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: "/Volumes/\(h.drive)/\(h.path)")])
                     }.disabled(!isMounted(h.drive))
@@ -319,11 +357,11 @@ struct DriveCatalogButton: View {
                 }
                 .help("Cataloguing \(drive)…")
             } else if store.queued.contains(drive) {
-                Image(systemName: "clock").foregroundStyle(.secondary).help("Waiting to catalog \(drive)")
+                Image(systemName: "clock").foregroundStyle(.secondary).help("Waiting to catalogue \(drive)")
             } else {
                 Menu {
-                    Button("Catalog \(drive) Now") { store.catalog([drive]) }.disabled(!mounted)
-                    Button("Browse Catalog") { CatalogWindow.show(selecting: drive) }.disabled(latest == nil)
+                    Button("Catalogue \(drive) Now") { store.catalog([drive]) }.disabled(!mounted)
+                    Button("Browse Catalogue") { CatalogWindow.show(selecting: drive) }.disabled(latest == nil)
                 } label: {
                     Image(systemName: latest == nil ? "list.bullet.rectangle" : "list.bullet.rectangle.fill")
                         .foregroundStyle(latest == nil ? Color.secondary : Color.accentColor)
@@ -331,8 +369,8 @@ struct DriveCatalogButton: View {
                     if mounted { store.catalog([drive]) } else { CatalogWindow.show(selecting: drive) }
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(latest.map { "Catalogued \($0.header.scannedDate.formatted(.relative(presentation: .named))). Click to catalog again." }
-                      ?? (mounted ? "Catalog this drive: save a list of every folder and file on it" : "No catalog of this drive"))
+                .help(latest.map { "Catalogued \($0.header.scannedDate.formatted(.relative(presentation: .named))). Click to catalogue again." }
+                      ?? (mounted ? "Catalogue this drive: save a list of every folder and file on it" : "No catalogue of this drive"))
             }
         }
     }
@@ -346,16 +384,105 @@ struct CatalogSidebarControls: View {
             Divider().padding(.vertical, 2)
             Toggle(isOn: $store.autoCatalog) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Catalog drives after each check").font(.callout)
-                    Text("Updates the ticked drives' catalogs in the background. Saved in \(store.destinationLabel).")
+                    Text("Catalogue drives after each check").font(.callout)
+                    Text("Updates the ticked drives' catalogues in the background. Saved in \(store.destinationLabel).")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .toggleStyle(.switch).controlSize(.small)
             Button { CatalogWindow.show() } label: {
-                Label("Browse & Search Catalogs…", systemImage: "externaldrive.badge.magnifyingglass")
+                Label("Browse & Search Catalogues…", systemImage: "externaldrive.badge.magnifyingglass")
             }
             .buttonStyle(.link).font(.callout)
+        }
+    }
+}
+
+// MARK: - "Drive Catalogues" section in a project
+
+struct ProjectCataloguesView: View {
+    @EnvironmentObject var store: CatalogStore
+    @EnvironmentObject var cardsW: CardWatcher
+    @EnvironmentObject var lib: Library
+    let project: Project
+    @AppStorage("projectCataloguesOpen") private var open = true
+
+    /// Catalogues saved in this project or its subfolders ("No project" ones for Unfiled).
+    var items: [CatalogInfo] {
+        if project.isUnfiled { return store.catalogs.filter { $0.project == "No project" } }
+        let base = project.url.standardizedFileURL.path + "/"
+        return store.catalogs.filter { $0.url.standardizedFileURL.path.hasPrefix(base) }
+            .sorted { $0.header.drive.localizedStandardCompare($1.header.drive) == .orderedAscending }
+    }
+
+    /// Subfolder the catalogue belongs to, relative to this project ("" = the project itself).
+    func whereLabel(_ c: CatalogInfo) -> String {
+        guard !project.isUnfiled else { return "" }
+        let own = lib.label(for: project)
+        return c.project == own ? "" : String(c.project.dropFirst(own.count + 3))
+    }
+
+    var body: some View {
+        let list = items
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                            .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
+                        Image(systemName: "list.bullet.rectangle.fill").foregroundStyle(Color.accentColor)
+                        Text("DRIVE CATALOGUES").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        Text("\(list.count)").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        Spacer()
+                        Button("Browse All") { CatalogWindow.show() }.buttonStyle(.link).font(.caption)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if open {
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(list) { c in row(c) }
+                        }
+                        .padding(.horizontal, 8).padding(.bottom, 8)
+                    }
+                    .frame(maxHeight: min(CGFloat(list.count) * 46 + 10, 190))
+                }
+                Divider()
+            }
+        }
+    }
+
+    func row(_ c: CatalogInfo) -> some View {
+        let mounted = cardsW.drives.contains { $0.name == c.header.drive }
+        let sub = whereLabel(c)
+        return Button { CatalogWindow.show(catalog: c.url) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "externaldrive.fill").font(.title3)
+                    .foregroundStyle(mounted ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(c.header.drive).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text("\(c.header.files.formatted()) files · \(Fmt.bytes(c.header.bytes)) · catalogued \(c.header.scannedDate.formatted(.relative(presentation: .named)))"
+                         + (sub.isEmpty ? "" : " · \(sub)"))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if store.scanning[c.header.drive] != nil { ProgressView().controlSize(.mini) }
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 5).padding(.horizontal, 8)
+            .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.04)))
+        }
+        .buttonStyle(.plain)
+        .help("Open \(c.header.drive)'s catalogue" + (mounted ? "" : " (drive not plugged in)"))
+        .contextMenu {
+            Button("Open Catalogue") { CatalogWindow.show(catalog: c.url) }
+            Button("Update Catalogue Now") { store.catalog([c.header.drive]) }
+                .disabled(!mounted || store.isBusy(c.header.drive))
+            Button("Export as CSV…") { store.exportCSV(c) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.url]) }
         }
     }
 }

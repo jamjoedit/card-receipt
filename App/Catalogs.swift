@@ -5,7 +5,7 @@ import AppKit
 //
 // A catalog is a snapshot of every folder and file on a drive (path, size, modified date), so a
 // drive can be browsed and searched after it's unplugged. Catalogs are saved in the project that
-// receipts are saving to, in a "Drive Catalogs" folder: <project>/Drive Catalogs/<DRIVE>.drivecatalog
+// receipts are saving to, in a "Drive Catalogues" folder: <project>/Drive Catalogues/<DRIVE>.drivecatalog
 //
 // File format (version 1):
 //   line 1: "CARD-RECEIPT-CATALOG 1"
@@ -49,7 +49,10 @@ struct CatalogHit: Identifiable, Hashable, Sendable {
 enum CatalogFile {
     static let magic = "CARD-RECEIPT-CATALOG 1"
     static let ext = "drivecatalog"
-    static let folderName = "Drive Catalogs"
+    static let folderName = "Drive Catalogues"
+    /// What the folder was called in build 27; renamed when found.
+    static let legacyFolderName = "Drive Catalogs"
+    static func isCatalogFolder(_ name: String) -> Bool { name == folderName || name == legacyFolderName }
 
     /// Things on a drive that aren't the user's files.
     static let skip: Set<String> = [".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems",
@@ -265,6 +268,7 @@ final class CatalogStore: ObservableObject {
 
     nonisolated static func findCatalogs(root: URL) -> [CatalogInfo] {
         let fm = FileManager.default
+        renameLegacyFolders(root: root)
         var out: [CatalogInfo] = []
         let rootParts = root.standardizedFileURL.pathComponents
         guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey],
@@ -277,6 +281,32 @@ final class CatalogStore: ObservableObject {
             out.append(CatalogInfo(url: url, header: h, project: label))
         }
         return out.sorted { ($0.project, $0.header.drive) < ($1.project, $1.header.drive) }
+    }
+
+    /// "Drive Catalogs" (build 27) → "Drive Catalogues".
+    nonisolated static func renameLegacyFolders(root: URL) {
+        let fm = FileManager.default
+        guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey],
+                                     options: [.skipsHiddenFiles]) else { return }
+        var old: [URL] = []
+        for case let url as URL in en {
+            if en.level > 8 { en.skipDescendants(); continue }
+            if url.lastPathComponent == CatalogFile.legacyFolderName && url.hasDirectoryPath { old.append(url); en.skipDescendants() }
+        }
+        for u in old {
+            let new = u.deletingLastPathComponent().appendingPathComponent(CatalogFile.folderName, isDirectory: true)
+            if !fm.fileExists(atPath: new.path) {
+                try? fm.moveItem(at: u, to: new)
+            } else {   // both exist: move the files across, newer names win only if missing
+                for f in (try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: nil)) ?? [] {
+                    let d = new.appendingPathComponent(f.lastPathComponent)
+                    if !fm.fileExists(atPath: d.path) { try? fm.moveItem(at: f, to: d) }
+                }
+                if ((try? fm.contentsOfDirectory(atPath: u.path)) ?? []).filter({ !$0.hasPrefix(".") }).isEmpty {
+                    try? fm.removeItem(at: u)
+                }
+            }
+        }
     }
 
     /// Newest catalog of this drive, in any project.
@@ -329,7 +359,7 @@ final class CatalogStore: ObservableObject {
             } catch is CancellationError {
                 failure = "Cataloguing \(drive) was stopped."
             } catch {
-                failure = "Couldn't catalog \(drive): \(error.localizedDescription)"
+                failure = "Couldn't catalogue \(drive): \(error.localizedDescription)"
             }
             await MainActor.run {
                 guard let self else { return }
@@ -370,8 +400,8 @@ final class CatalogStore: ObservableObject {
     /// Saves every folder and file of a catalog as a CSV spreadsheet.
     func exportCSV(_ info: CatalogInfo) {
         let p = NSSavePanel()
-        p.title = "Export Catalog"
-        p.nameFieldStringValue = "\(info.header.drive) catalog \(Fmt.dayFolder.string(from: info.header.scannedDate)).csv"
+        p.title = "Export Catalogue"
+        p.nameFieldStringValue = "\(info.header.drive) catalogue \(Fmt.dayFolder.string(from: info.header.scannedDate)).csv"
         p.allowedContentTypes = [.commaSeparatedText]
         NSApp.activate(ignoringOtherApps: true)
         guard p.runModal() == .OK, let dest = p.url else { return }
@@ -401,15 +431,16 @@ final class CatalogStore: ObservableObject {
 enum CatalogWindow {
     private static var window: NSWindow?
 
-    static func show(selecting drive: String? = nil) {
+    static func show(selecting drive: String? = nil, catalog: URL? = nil) {
         let s = AppState.shared
         if let drive, let c = s.catalogs.latest(for: drive) { s.catalogs.selection = c.url }
+        if let catalog { s.catalogs.selection = catalog }
         if window == nil {
             let root = CatalogsView().environmentObject(s.catalogs).environmentObject(s.cards)
             let host = NSHostingController(rootView: root)
             host.sizingOptions = []
             let w = NSWindow(contentViewController: host)
-            w.title = "Drive Catalogs"
+            w.title = "Drive Catalogues"
             w.styleMask.insert([.resizable, .miniaturizable, .closable])
             w.isReleasedWhenClosed = false
             w.contentMinSize = NSSize(width: 820, height: 480)
