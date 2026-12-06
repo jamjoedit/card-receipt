@@ -360,8 +360,10 @@ final class CatalogStore: ObservableObject {
             }
             // Tidy the now-empty "Drive Catalogues" folder in the subfolder.
             let old = u.deletingLastPathComponent()
-            if ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).filter({ !$0.hasPrefix(".") }).isEmpty {
-                try? fm.trashItem(at: old, resultingItemURL: nil)
+            let left = (try? fm.contentsOfDirectory(atPath: old.path)) ?? []
+            if left.allSatisfy({ $0 == ".DS_Store" }) {
+                for f in left { try? fm.removeItem(at: old.appendingPathComponent(f)) }
+                try? fm.removeItem(at: old)   // empty folder: Dropbox can refuse the Trash for these
             }
         }
     }
