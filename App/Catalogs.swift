@@ -261,11 +261,29 @@ final class CatalogStore: ObservableObject {
         reload()
     }
 
-    /// Where new catalogs go: the folder receipts are saving to (or the receipts folder itself).
-    var destinationFolder: URL {
-        (library.activeProject?.url ?? library.rootURL).appendingPathComponent(CatalogFile.folderName, isDirectory: true)
+    /// The project (top level, not a subfolder like a roll) that the active folder belongs to.
+    /// Drives change from project to project, so catalogues live with the project.
+    var destinationProject: Project? {
+        guard let a = library.activeProject else { return nil }
+        return library.projects.first { !$0.isUnfiled && (a.url.path == $0.url.path || a.url.path.hasPrefix($0.url.path + "/")) }
     }
-    var destinationLabel: String { library.activeProject.map { library.label(for: $0) } ?? "No project" }
+    /// Where new catalogues go: <project>/Drive Catalogues (or the receipts folder itself with no project).
+    var destinationFolder: URL {
+        (destinationProject?.url ?? library.rootURL).appendingPathComponent(CatalogFile.folderName, isDirectory: true)
+    }
+    var destinationLabel: String { destinationProject?.name ?? "No project" }
+
+    /// Catalogues of a top-level project (nil = the ones not in any project).
+    func catalogues(of project: Project?) -> [CatalogInfo] {
+        let list: [CatalogInfo]
+        if let p = project, !p.isUnfiled {
+            let base = p.url.standardizedFileURL.path + "/"
+            list = catalogs.filter { $0.url.standardizedFileURL.path.hasPrefix(base) }
+        } else {
+            list = catalogs.filter { $0.project == "No project" }
+        }
+        return list.sorted { $0.header.drive.localizedStandardCompare($1.header.drive) == .orderedAscending }
+    }
 
     func reload() {
         let root = library.rootURL
@@ -299,6 +317,7 @@ final class CatalogStore: ObservableObject {
     nonisolated static func findCatalogs(root: URL) -> [CatalogInfo] {
         let fm = FileManager.default
         renameLegacyFolders(root: root)
+        liftToProjects(root: root)
         var out: [CatalogInfo] = []
         let rootParts = root.standardizedFileURL.pathComponents
         guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey],
@@ -311,6 +330,40 @@ final class CatalogStore: ObservableObject {
             out.append(CatalogInfo(url: url, header: h, project: label))
         }
         return out.sorted { ($0.project, $0.header.drive) < ($1.project, $1.header.drive) }
+    }
+
+    /// Builds 27–29 saved catalogues in the active subfolder (e.g. a roll). They belong to the
+    /// project, so move them up to <project>/Drive Catalogues, keeping the newer one of each drive.
+    nonisolated static func liftToProjects(root: URL) {
+        let fm = FileManager.default
+        let rootParts = root.standardizedFileURL.pathComponents
+        guard let en = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return }
+        var deep: [URL] = []
+        for case let url as URL in en {
+            if en.level > 8 { en.skipDescendants(); continue }
+            guard url.pathExtension == CatalogFile.ext else { continue }
+            // root/<project>/Drive Catalogues/x = project level. Anything deeper is in a subfolder.
+            if url.standardizedFileURL.pathComponents.count > rootParts.count + 3 { deep.append(url) }
+        }
+        for u in deep {
+            let project = rootParts.count < u.standardizedFileURL.pathComponents.count
+                ? root.appendingPathComponent(u.standardizedFileURL.pathComponents[rootParts.count], isDirectory: true) : root
+            let folder = project.appendingPathComponent(CatalogFile.folderName, isDirectory: true)
+            let dest = folder.appendingPathComponent(u.lastPathComponent)
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !fm.fileExists(atPath: dest.path) {
+                try? fm.moveItem(at: u, to: dest)
+            } else if let a = CatalogFile.readHeader(u), let b = CatalogFile.readHeader(dest), a.scannedDate > b.scannedDate {
+                _ = try? fm.replaceItemAt(dest, withItemAt: u)
+            } else {
+                try? fm.trashItem(at: u, resultingItemURL: nil)
+            }
+            // Tidy the now-empty "Drive Catalogues" folder in the subfolder.
+            let old = u.deletingLastPathComponent()
+            if ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).filter({ !$0.hasPrefix(".") }).isEmpty {
+                try? fm.trashItem(at: old, resultingItemURL: nil)
+            }
+        }
     }
 
     /// "Drive Catalogs" (build 27) → "Drive Catalogues".
@@ -347,7 +400,12 @@ final class CatalogStore: ObservableObject {
     func isBusy(_ drive: String) -> Bool { scanning[drive] != nil || queued.contains(drive) }
 
     /// Catalogs these drives one after another (whole drive each time).
-    func catalog(_ drives: [String], quietly: Bool = false) {
+    /// into: the project to save in (default: the active project).
+    func catalog(_ drives: [String], quietly: Bool = false, into project: Project? = nil) {
+        if let p = project {
+            let folder = (p.isUnfiled ? library.rootURL : p.url).appendingPathComponent(CatalogFile.folderName, isDirectory: true)
+            for d in drives where scanning[d] == nil { pendingDest[d] = folder.appendingPathComponent("\(d).\(CatalogFile.ext)") }
+        }
         for d in drives where !queued.contains(d) && scanning[d] == nil { queued.append(d) }
         runNext(quietly: quietly)
     }

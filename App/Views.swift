@@ -11,6 +11,7 @@ struct ContentView: View {
     @EnvironmentObject var lib: Library
     @EnvironmentObject var runner: CheckRunner
     @EnvironmentObject var cardsW: CardWatcher
+    @EnvironmentObject var catalogStore: CatalogStore
     @AppStorage("drivesCollapsed") private var drivesCollapsed = false
     @AppStorage("customCollapsed") private var customCollapsed = false
     @State private var topHeight: CGFloat = 400
@@ -29,7 +30,9 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 260, ideal: 290)
         } content: {
             Group {
-                if let p = lib.selectedProject {
+                if let id = lib.selectedProjectID, SidebarNode.isCatalogues(id) {
+                    ProjectDrivesView(project: SidebarNode.project(for: id, in: lib))
+                } else if let p = lib.selectedProject {
                     ProjectReceiptsView(project: p, search: $search)
                 } else {
                     EmptyStateView(icon: "film.stack", title: "No project selected",
@@ -41,7 +44,15 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 380)
         } detail: {
-            if let r = lib.selectedReceipt {
+            if let id = lib.selectedProjectID, SidebarNode.isCatalogues(id) {
+                if let sel = catalogStore.selection, let info = catalogStore.catalogs.first(where: { $0.url == sel }) {
+                    CatalogBrowserView(info: info, mounted: cardsW.drives.contains { $0.name == info.header.drive })
+                        .id(info.url.path + info.header.scanned)
+                } else {
+                    EmptyStateView(icon: "externaldrive.badge.magnifyingglass", title: "No drive selected",
+                                   text: "Pick a drive to browse its catalogue, even when it's unplugged.")
+                }
+            } else if let r = lib.selectedReceipt {
                 ReceiptDetailView(receipt: r)
             } else {
                 EmptyStateView(icon: "doc.text.magnifyingglass", title: "No receipt selected",
@@ -153,11 +164,21 @@ struct ContentView: View {
                     .buttonStyle(.borderless).help("New Project")
             } content: {
                 List(selection: $lib.selectedProjectID) {
-                    OutlineGroup(lib.projects.filter { !$0.isUnfiled }, children: \.childrenOrNil) { p in
-                        DropFolderRow(project: p, active: p.id == lib.activeProjectID).tag(p.id)
+                    OutlineGroup(lib.projects.filter { !$0.isUnfiled }.map { SidebarNode.make($0, top: true) },
+                                 children: \.children) { n in
+                        if let p = n.project {
+                            DropFolderRow(project: p, active: p.id == lib.activeProjectID).tag(n.id)
+                        } else {
+                            CataloguesSidebarRow(project: n.cataloguesOf).tag(n.id)
+                        }
                     }
                     if let u = lib.projects.first(where: { $0.isUnfiled }) {
-                        Section("Other") { DropFolderRow(project: u, active: false).tag(u.id) }
+                        Section("Other") {
+                            DropFolderRow(project: u, active: false).tag(u.id)
+                            if !catalogStore.catalogues(of: nil).isEmpty {
+                                CataloguesSidebarRow(project: nil).tag(SidebarNode.cataloguesID(nil))
+                            }
+                        }
                     }
                 }
                 .listStyle(.sidebar)

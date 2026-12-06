@@ -496,3 +496,117 @@ struct ProjectCataloguesView: View {
         }
     }
 }
+
+// MARK: - "Drive Catalogues" in the Projects sidebar
+
+/// A row of the Projects tree: a project/subfolder, or a project's "Drive Catalogues".
+struct SidebarNode: Identifiable, Hashable {
+    var id: String
+    var project: Project?
+    var cataloguesOf: Project?
+    var children: [SidebarNode]?
+
+    static let prefix = "drive-catalogues:"
+    static func cataloguesID(_ p: Project?) -> String { prefix + (p?.url.path ?? "") }
+    static func isCatalogues(_ id: String) -> Bool { id.hasPrefix(prefix) }
+    @MainActor static func project(for id: String, in lib: Library) -> Project? {
+        let path = String(id.dropFirst(prefix.count))
+        return path.isEmpty ? nil : lib.projects.first { $0.url.path == path }
+    }
+
+    /// Top-level projects get a "Drive Catalogues" entry after their subfolders.
+    static func make(_ p: Project, top: Bool) -> SidebarNode {
+        var kids = p.children.map { make($0, top: false) }
+        if top { kids.append(SidebarNode(id: cataloguesID(p), project: nil, cataloguesOf: p, children: nil)) }
+        return SidebarNode(id: p.id, project: p, cataloguesOf: nil, children: kids.isEmpty ? nil : kids)
+    }
+}
+
+struct CataloguesSidebarRow: View {
+    @EnvironmentObject var store: CatalogStore
+    let project: Project?
+    var body: some View {
+        let list = store.catalogues(of: project)
+        let busy = list.contains { store.scanning[$0.header.drive] != nil }
+        HStack(spacing: 8) {
+            Image(systemName: list.isEmpty ? "list.bullet.rectangle" : "list.bullet.rectangle.fill")
+                .foregroundStyle(list.isEmpty ? Color.secondary : Color.accentColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Drive Catalogues").lineLimit(1)
+                Text(list.isEmpty ? "None yet" : "\(list.count) drive\(list.count == 1 ? "" : "s")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if busy { ProgressView().controlSize(.mini) }
+            if list.contains(where: { $0.header.incomplete }) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+                    .help("A catalogue may be missing folders: it's redone when the drive is plugged in")
+            }
+        }
+    }
+}
+
+/// Middle column when a project's "Drive Catalogues" is picked: its drives; the browser opens on the right.
+struct ProjectDrivesView: View {
+    @EnvironmentObject var store: CatalogStore
+    @EnvironmentObject var cardsW: CardWatcher
+    let project: Project?
+
+    var body: some View {
+        let list = store.catalogues(of: project)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(project?.name ?? "Other").font(.caption).foregroundStyle(.secondary)
+                Text("Drive Catalogues").font(.title2.bold())
+                HStack(spacing: 14) {
+                    Stat(value: "\(list.count)", label: "drives")
+                    Stat(value: list.reduce(0) { $0 + $1.header.files }.formatted(), label: "files")
+                    Stat(value: Fmt.bytes(list.reduce(0) { $0 + $1.header.bytes }), label: "catalogued")
+                }
+                HStack {
+                    Menu {
+                        let mounted = cardsW.drives.map(\.name)
+                        if mounted.isEmpty { Text("No drives plugged in") }
+                        ForEach(mounted, id: \.self) { d in
+                            Button(d) { store.catalog([d], into: project) }.disabled(store.isBusy(d))
+                        }
+                        if mounted.count > 1 {
+                            Divider()
+                            Button("All Plugged-in Drives") { store.catalog(mounted, into: project) }
+                        }
+                    } label: { Label("Catalogue a Drive", systemImage: "plus") }
+                    .fixedSize()
+                    .help("Save a list of every folder and file on a drive into this project")
+                    Spacer()
+                    Button("Search All…") { CatalogWindow.show() }.buttonStyle(.link)
+                }
+            }
+            .padding(14)
+            Divider()
+            if list.isEmpty {
+                EmptyStateView(icon: "externaldrive.badge.plus", title: "No drives catalogued yet",
+                               text: "Use “Catalogue a Drive” above, or the catalogue icon next to a drive in Backup Drives while this project is active.")
+            } else {
+                List(selection: $store.selection) {
+                    ForEach(list) { c in
+                        CatalogListRow(info: c, mounted: cardsW.drives.contains { $0.name == c.header.drive })
+                            .tag(c.url)
+                            .contextMenu {
+                                Button("Update Catalogue Now") { store.catalog([c.header.drive], into: project) }
+                                    .disabled(!cardsW.drives.contains { $0.name == c.header.drive } || store.isBusy(c.header.drive))
+                                Button("Export as CSV…") { store.exportCSV(c) }
+                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.url]) }
+                                Divider()
+                                Button("Move Catalogue to Trash", role: .destructive) { store.trash(c) }
+                            }
+                    }
+                }
+                .listStyle(.inset)
+            }
+        }
+        .onAppear {
+            if store.selection.map({ s in !list.contains { $0.url == s } }) ?? true { store.selection = list.first?.url }
+        }
+        .onChange(of: project?.id) { _, _ in store.selection = store.catalogues(of: project).first?.url }
+    }
+}
