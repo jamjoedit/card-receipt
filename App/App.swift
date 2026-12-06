@@ -9,13 +9,14 @@ final class AppState {
     let cards = CardWatcher()
     let updater = Updater()
     lazy var runner = CheckRunner(library: library, cards: cards)
+    lazy var catalogs = CatalogStore(library: library)
     private var mainWindow: NSWindow?
 
     func showMain(selecting receipt: Receipt? = nil) {
         if let r = receipt { library.select(r) }
         if mainWindow == nil {
             let root = ContentView().environmentObject(library).environmentObject(runner).environmentObject(cards)
-                .environmentObject(updater)
+                .environmentObject(updater).environmentObject(catalogs)
             let host = NSHostingController(rootView: root)
             host.sizingOptions = []   // the window sets the size; SwiftUI fills it
             let w = NSWindow(contentViewController: host)
@@ -103,6 +104,9 @@ struct CardReceiptApp: App {
                 Divider()
                 RecentReceiptsMenu().environmentObject(AppState.shared.library)
                 DrivesMenu().environmentObject(AppState.shared.cards)
+                Divider()
+                Button("Drive Catalogs…") { CatalogWindow.show() }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
             }
             CommandGroup(after: .newItem) {
                 Button("Check Card Now  (⌃⌥⌘E)") { AppState.shared.runner.start() }
@@ -129,6 +133,7 @@ struct MenuContent: View {
         }
         Button("Check Custom Location…") { CustomLocation.chooseAndCheck() }
             .disabled(runner.busy)
+        Button("Drive Catalogs…") { CatalogWindow.show() }
         Divider()
         RecentReceiptsMenu()
         DrivesMenu()

@@ -132,6 +132,8 @@ final class CheckRunner: ObservableObject {
                 withAnimation(.spring(duration: 0.35)) {
                     result = CheckResult(receipts: receipts, location: location, screenshotSaved: canShoot)
                 }
+                AppState.shared.catalogs.afterCheck(drives: self.cards.requiredDrives.filter { d in
+                    self.cards.drives.contains { $0.name == d } })
                 if canShoot {
                     try? await Task.sleep(nanoseconds: 900_000_000)   // let the window finish drawing
                     await attachScreenshot(to: receipts, tmp: tmp)

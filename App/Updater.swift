@@ -19,8 +19,24 @@ final class Updater: ObservableObject {
         var source: String?     // "GitHub" or "Dropbox" (filled in by the app)
     }
 
-    static let channel = URL(fileURLWithPath: NSString(string:
-        "~/Library/CloudStorage/Dropbox/Card Receipt Updates").expandingTildeInPath, isDirectory: true)
+    /// Dropbox › Card Receipt Updates, at the top of Dropbox or one or two folders down.
+    static let channel: URL = {
+        let dropbox = URL(fileURLWithPath: NSString(string: "~/Library/CloudStorage/Dropbox").expandingTildeInPath,
+                          isDirectory: true)
+        let name = "Card Receipt Updates"
+        let fm = FileManager.default
+        var level = [dropbox]
+        for _ in 0..<3 {
+            for d in level where fm.fileExists(atPath: d.appendingPathComponent(name).appendingPathComponent("latest.json").path) {
+                return d.appendingPathComponent(name, isDirectory: true)
+            }
+            level = level.flatMap { d in
+                ((try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: [.isDirectoryKey],
+                                              options: [.skipsHiddenFiles])) ?? []).filter { $0.hasDirectoryPath }
+            }
+        }
+        return dropbox.appendingPathComponent(name, isDirectory: true)
+    }()
     static let githubRepo = (Bundle.main.object(forInfoDictionaryKey: "CardReceiptGitHubRepo") as? String) ?? ""
     /// Same signature as the running app (identifier + certificate).
     static let requirement = #"identifier "local.dit.cardreceipt" and certificate leaf = H"791ee8e49f173fcbc159a1d1bed6eb048eab1663""#

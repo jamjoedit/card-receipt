@@ -16,7 +16,10 @@ final class Library: ObservableObject {
         "~/Library/CloudStorage/Dropbox/Screenshots/CARD ERASE RECEIPTS").expandingTildeInPath
 
     @Published var rootPath: String {
-        didSet { UserDefaults.standard.set(rootPath, forKey: "rootPath"); Library.claim(rootPath); reload() }
+        didSet {
+            UserDefaults.standard.set(rootPath, forKey: "rootPath"); Library.claim(rootPath); reload()
+            Task { @MainActor in AppState.shared.catalogs.reload() }
+        }
     }
 
     // MARK: Moving the receipts folder
@@ -210,6 +213,7 @@ final class Library: ObservableObject {
                                                  options: [.skipsHiddenFiles])) ?? []
         for url in items where url.hasDirectoryPath {
             let name = url.lastPathComponent
+            if name == CatalogFile.folderName { continue }
             if Fmt.dayFolder.date(from: name) != nil {
                 unfiledDays.append(Library.loadDay(url))
                 continue
@@ -235,7 +239,7 @@ final class Library: ObservableObject {
         var days: [Day] = [], children: [Project] = []
         let subs = ((try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil,
                                                  options: [.skipsHiddenFiles])) ?? []).filter { $0.hasDirectoryPath }
-        for sub in subs {
+        for sub in subs where sub.lastPathComponent != CatalogFile.folderName {
             if Fmt.dayFolder.date(from: sub.lastPathComponent) != nil {
                 days.append(loadDay(sub))
             } else if depth < 6 {

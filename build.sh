@@ -9,7 +9,9 @@ cd "${0:A:h}"
 VERSION="1.0"
 BUILD=$(( $(cat build-number.txt 2>/dev/null || echo 1) + 1 ))
 echo $BUILD > build-number.txt
-CHANNEL="$HOME/Library/CloudStorage/Dropbox/Card Receipt Updates"
+# Dropbox › Card Receipt Updates, wherever it's been moved to (top of Dropbox or a couple of folders down).
+CHANNEL=$(find "$HOME/Library/CloudStorage/Dropbox" -maxdepth 3 -type d -name "Card Receipt Updates" -not -path "*/.*" 2>/dev/null | head -1)
+[[ -n "$CHANNEL" ]] || CHANNEL="$HOME/Library/CloudStorage/Dropbox/Card Receipt Updates"
 # GitHub repo ("owner/name") that also gets each build as a Release; empty = Dropbox only.
 GITHUB_REPO=$(cat github-repo.txt 2>/dev/null || true)
 GH=$(command -v gh || ls /usr/local/bin/gh /opt/homebrew/bin/gh 2>/dev/null | head -1 || true)

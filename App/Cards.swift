@@ -426,12 +426,14 @@ struct BackupDrivesView: View {
             ForEach(cardsW.missingDrives, id: \.self) { name in
                 row(name, detail: "Not plugged in: checks will fail", mounted: false)
             }
+            CatalogSidebarControls()
         }
     }
 
     private func row(_ name: String, detail: String, mounted: Bool) -> some View {
         let on = cardsW.isRequired(name)
-        return Button { cardsW.toggleDrive(name) } label: {
+        return HStack(spacing: 6) {
+        Button { cardsW.toggleDrive(name) } label: {
             HStack(spacing: 8) {
                 Image(systemName: on ? "checkmark.square.fill" : "square").font(.title3)
                     .foregroundStyle(on ? (mounted ? passGreen : failRed) : Color.secondary)
@@ -447,5 +449,7 @@ struct BackupDrivesView: View {
         }
         .buttonStyle(.plain)
         .help(on ? "Stop requiring \(name)" : "Require every card to be on \(name)")
+        DriveCatalogButton(drive: name, mounted: mounted)
+        }
     }
 }
