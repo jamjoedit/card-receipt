@@ -95,6 +95,10 @@ struct CatalogListRow: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Catalogued \(info.header.scannedDate.formatted(.relative(presentation: .named)))")
                     .font(.caption2).foregroundStyle(.tertiary)
+                if info.header.incomplete {
+                    Text("May be missing folders: update it").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+                        .help("Made by an older version that could skip folders. It's redone automatically when the drive is plugged in.")
+                }
             }
         }
         .padding(.vertical, 2)
@@ -462,7 +466,13 @@ struct ProjectCataloguesView: View {
                 Image(systemName: "externaldrive.fill").font(.title3)
                     .foregroundStyle(mounted ? Color.accentColor : Color.secondary)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(c.header.drive).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        Text(c.header.drive).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                        if c.header.incomplete {
+                            Text("MAY BE MISSING FOLDERS").font(.system(size: 8.5, weight: .bold)).foregroundStyle(.orange)
+                                .help("Made by an older version that could skip folders. It's redone automatically when the drive is plugged in.")
+                        }
+                    }
                     Text("\(c.header.files.formatted()) files · \(Fmt.bytes(c.header.bytes)) · catalogued \(c.header.scannedDate.formatted(.relative(presentation: .named)))"
                          + (sub.isEmpty ? "" : " · \(sub)"))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)

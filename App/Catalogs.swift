@@ -7,13 +7,19 @@ import AppKit
 // drive can be browsed and searched after it's unplugged. Catalogs are saved in the project that
 // receipts are saving to, in a "Drive Catalogues" folder: <project>/Drive Catalogues/<DRIVE>.drivecatalog
 //
+// Drives are only ever read: the scan lists folders and reads file sizes and dates, nothing more.
+// Catalogues are written to the receipts folder, never to the drive being catalogued.
+//
 // File format (version 1):
 //   line 1: "CARD-RECEIPT-CATALOG 1"
 //   line 2: header JSON (CatalogHeader)
 //   rest:   LZFSE-compressed UTF-8 lines "F|D <tab> size <tab> modified (unix secs) <tab> path"
 
 struct CatalogHeader: Codable, Hashable, Sendable {
-    var version = 1
+    /// 1 = build 27–28, which could leave out folders next to a .DS_Store. 2 = complete.
+    static let current = 2
+    var version = CatalogHeader.current
+    var incomplete: Bool { version < 2 }
     var drive: String
     var volumeUUID: String?
     var capacity: Int64
@@ -85,8 +91,13 @@ enum CatalogFile {
         }
         for case let url as URL in en {
             let name = url.lastPathComponent
+            let v = try? url.resourceValues(forKeys: Set(keys))
+            let isDir = v?.isDirectory == true && v?.isSymbolicLink != true
             if skip.contains(name) || name.hasPrefix("._") {
-                en.skipDescendants(); continue
+                // Only skip *into* a skipped folder. Calling skipDescendants() on a file skips the
+                // last folder listed instead, which dropped whole folders next to a .DS_Store.
+                if isDir { en.skipDescendants() }
+                continue
             }
             var path = url.standardizedFileURL.path
             guard path.hasPrefix(rootPath + "/") else { continue }
@@ -94,8 +105,6 @@ enum CatalogFile {
             // Tabs and line breaks would break the line format (Finder's hidden "Icon\r" files end in one).
             path = path.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
                 .replacingOccurrences(of: "\r", with: "")
-            let v = try? url.resourceValues(forKeys: Set(keys))
-            let isDir = v?.isDirectory == true && v?.isSymbolicLink != true
             let mtime = Int64(v?.contentModificationDate?.timeIntervalSince1970 ?? 0)
             let size = isDir ? 0 : Int64(v?.fileSize ?? 0)
             if isDir { folders += 1 } else { files += 1; bytes += size }
@@ -262,9 +271,30 @@ final class CatalogStore: ObservableObject {
         let root = library.rootURL
         Task.detached(priority: .utility) {
             let found = Self.findCatalogs(root: root)
-            await MainActor.run { self.catalogs = found }
+            await MainActor.run {
+                self.catalogs = found
+                self.redoIncomplete()
+            }
         }
     }
+
+    private var redone = Set<String>()
+    /// Catalogues from the older scanner may be missing folders: redo them once the drive is plugged in.
+    func redoIncomplete() {
+        let fm = FileManager.default
+        let drives = Set(catalogs.filter { $0.header.incomplete }.map(\.header.drive))
+            .filter { !redone.contains($0) && fm.fileExists(atPath: "/Volumes/\($0)") }
+        guard !drives.isEmpty else { return }
+        redone.formUnion(drives)
+        appLog("Catalog: redoing older catalogues of \(drives.sorted().joined(separator: ", "))")
+        // Redo each older catalogue where it is (in its own project), not in the active project.
+        for c in catalogs where c.header.incomplete && drives.contains(c.header.drive) {
+            pendingDest[c.header.drive] = c.url
+        }
+        catalog(drives.sorted(), quietly: true)
+    }
+    /// Drive → where its next catalogue goes, when it isn't the active project.
+    private var pendingDest: [String: URL] = [:]
 
     nonisolated static func findCatalogs(root: URL) -> [CatalogInfo] {
         let fm = FileManager.default
@@ -341,7 +371,13 @@ final class CatalogStore: ObservableObject {
             message = "\(drive) isn't plugged in, so it wasn't catalogued."
             runNext(quietly: quietly); return
         }
-        let dest = destinationFolder.appendingPathComponent("\(drive).\(CatalogFile.ext)")
+        let dest = pendingDest.removeValue(forKey: drive)
+            ?? destinationFolder.appendingPathComponent("\(drive).\(CatalogFile.ext)")
+        // Drives are only ever read: never save a catalogue onto the drive it lists.
+        if dest.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/") {
+            message = "\(drive) wasn't catalogued: the receipts folder is on that drive, and drives are only ever read, never written to."
+            runNext(quietly: quietly); return
+        }
         let flag = CancelFlag()
         cancelFlag = flag
         scanning[drive] = 0

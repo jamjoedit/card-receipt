@@ -53,6 +53,7 @@ final class CardWatcher: ObservableObject {
         drives = vols.drives
         let names = Set(list.map { $0.name })
         folderChoice = folderChoice.filter { names.contains($0.key) }
+        AppState.shared.catalogs.redoIncomplete()   // a drive with an older catalogue may have just been plugged in
     }
 
     func folders(for card: String) -> [String] { folderChoice[card] ?? [] }
