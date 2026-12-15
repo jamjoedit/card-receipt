@@ -39,7 +39,9 @@ final class Updater: ObservableObject {
     }()
     static let githubRepo = (Bundle.main.object(forInfoDictionaryKey: "CardReceiptGitHubRepo") as? String) ?? ""
     /// Same signature as the running app (identifier + certificate).
-    static let requirement = #"identifier "local.dit.cardreceipt" and certificate leaf = H"791ee8e49f173fcbc159a1d1bed6eb048eab1663""#
+    /// Updates must be Card Receipt signed either by Joe Jamieson's Apple Developer ID (team JB9DT624CU,
+    /// notarised builds) or by the original private "Card Receipt Local Signing" certificate.
+    static let requirement = #"identifier "local.dit.cardreceipt" and (certificate leaf = H"791ee8e49f173fcbc159a1d1bed6eb048eab1663" or (anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "JB9DT624CU"))"#
 
     @Published var available: Latest?
     @Published var status = ""
@@ -142,7 +144,7 @@ final class Updater: ObservableObject {
                 ["--verify", "--deep", "--strict", "-R=" + Self.requirement, newApp.path])
             guard fm.fileExists(atPath: newApp.path), verify == 0 else {
                 installing = false
-                status = "Update not installed: it isn't signed with your Card Receipt certificate."
+                status = "Update not installed: it isn't signed by Card Receipt's developer."
                 appLog("Update \(latest.build) rejected (verify=\(verify), exists=\(fm.fileExists(atPath: newApp.path)))")
                 try? fm.removeItem(at: tmp)
                 return
