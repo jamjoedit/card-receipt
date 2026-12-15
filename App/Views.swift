@@ -12,6 +12,7 @@ struct ContentView: View {
     @EnvironmentObject var runner: CheckRunner
     @EnvironmentObject var cardsW: CardWatcher
     @EnvironmentObject var catalogStore: CatalogStore
+    @ObservedObject private var shortcut = AppState.shared.shortcut
     @AppStorage("drivesCollapsed") private var drivesCollapsed = false
     @AppStorage("customCollapsed") private var customCollapsed = false
     @State private var topHeight: CGFloat = 400
@@ -56,7 +57,7 @@ struct ContentView: View {
                 ReceiptDetailView(receipt: r)
             } else {
                 EmptyStateView(icon: "doc.text.magnifyingglass", title: "No receipt selected",
-                               text: "Press ⌃⌥⌘E while ParaShoot's “You are good to go” box is up.")
+                               text: "Press \(shortcut.display) while ParaShoot's “You are good to go” box is up.")
             }
         }
         .sheet(isPresented: $showNew) { NewProjectSheet() }
@@ -120,7 +121,7 @@ struct ContentView: View {
                                     Image(systemName: "checkmark.seal.fill").font(.title2)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(runner.busy ? "Checking…" : "Check Card").font(.headline)
-                                        Text("⌃⌥⌘E from anywhere").font(.caption).opacity(0.85)
+                                        Text("\(shortcut.display) from anywhere").font(.caption).opacity(0.85)
                                     }
                                     Spacer()
                                 }
@@ -781,7 +782,15 @@ struct SettingsView: View {
             }
             Section("Checking") {
                 Toggle("Re-hash the card against Silverstack's checksums (slower, needs xxhsum)", isOn: $lib.rehash)
-                LabeledContent("Keyboard shortcut", value: "⌃⌥⌘E")
+                LabeledContent {
+                    ShortcutRecorder()
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Check Card shortcut")
+                        Text("Works from any app. Click the shortcut, then press the new keys.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
             SilverstackSettings()
             UpdatesSettings()

@@ -10,6 +10,7 @@ final class AppState {
     let updater = Updater()
     lazy var runner = CheckRunner(library: library, cards: cards)
     lazy var catalogs = CatalogStore(library: library)
+    let shortcut = ShortcutStore()
     private var mainWindow: NSWindow?
 
     func showMain(selecting receipt: Receipt? = nil) {
@@ -35,15 +36,11 @@ final class AppState {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var hotKey: HotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             let state = AppState.shared
-            hotKey = HotKey(id: 1, keyCode: UInt32(kVK_ANSI_E),
-                            modifiers: UInt32(cmdKey | optionKey | controlKey)) {
-                Task { @MainActor in AppState.shared.runner.start() }
-            }
+            state.shortcut.register()
             state.showMain()
             let allowed = CGPreflightScreenCaptureAccess()
             appLog("Launch: screen recording preflight=\(allowed) app=\(Bundle.main.bundlePath)")
@@ -100,7 +97,7 @@ struct CardReceiptApp: App {
                 Button("Check for Updates…") { checkForUpdatesFromMenu() }
             }
             CommandMenu("Receipts") {
-                Button("Check Card Now  (⌃⌥⌘E)") { AppState.shared.runner.start() }
+                CheckNowMenuButton()
                 Divider()
                 RecentReceiptsMenu().environmentObject(AppState.shared.library)
                 DrivesMenu().environmentObject(AppState.shared.cards)
@@ -109,7 +106,7 @@ struct CardReceiptApp: App {
                     .keyboardShortcut("k", modifiers: [.command, .shift])
             }
             CommandGroup(after: .newItem) {
-                Button("Check Card Now  (⌃⌥⌘E)") { AppState.shared.runner.start() }
+                CheckNowMenuButton()
                 Button("Show Receipts Window") { AppState.shared.showMain() }
                     .keyboardShortcut("0", modifiers: [.command])
             }
@@ -118,11 +115,12 @@ struct CardReceiptApp: App {
 }
 
 struct MenuContent: View {
+    @ObservedObject private var shortcut = AppState.shared.shortcut
     @EnvironmentObject var lib: Library
     @EnvironmentObject var runner: CheckRunner
     @EnvironmentObject var cardsW: CardWatcher
     var body: some View {
-        Button(runner.busy ? "Checking…" : "Check Card Now   ⌃⌥⌘E") { runner.start() }
+        Button(runner.busy ? "Checking…" : "Check Card Now   \(shortcut.display)") { runner.start() }
             .disabled(runner.busy)
         ForEach(cardsW.cards) { c in
             let f = cardsW.folders(for: c.name)
@@ -205,7 +203,7 @@ struct DrivesMenu: View {
 func showAbout() {
     NSApp.activate(ignoringOtherApps: true)
     let credits = NSAttributedString(
-        string: "Checks every file on a camera card against your Silverstack backups (name, exact size and ASC MHL checksum list) before you erase it, and keeps a receipt for every card.\n\nShortcut: ⌃⌥⌘E from any app.\nReceipts: \(AppState.shared.library.rootPath)",
+        string: "Checks every file on a camera card against your Silverstack backups (name, exact size and ASC MHL checksum list) before you erase it, and keeps a receipt for every card.\n\nShortcut: \(AppState.shared.shortcut.display) from any app (change it in Settings).\nReceipts: \(AppState.shared.library.rootPath)",
         attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
     NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
 }

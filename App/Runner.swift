@@ -206,10 +206,12 @@ struct CheckResult: Identifiable {
     let screenshotSaved: Bool
 }
 
-// MARK: - Global hotkey (⌃⌥⌘E) — works from any app, no extra permissions.
+// MARK: - Global hotkey (default ⌃⌥⌘E, set in Settings) — works from any app, no extra permissions.
 
 final class HotKey {
     private var ref: EventHotKeyRef?
+    /// false if macOS refused it (another app already has this shortcut).
+    private(set) var ok = false
     nonisolated(unsafe) private static var handlers: [UInt32: () -> Void] = [:]
     nonisolated(unsafe) private static var installed = false
 
@@ -226,7 +228,10 @@ final class HotKey {
             }, 1, &spec, nil, nil)
             HotKey.installed = true
         }
-        RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x43525054), id: id),
-                            GetApplicationEventTarget(), 0, &ref)
+        let status = RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x43525054), id: id),
+                                         GetApplicationEventTarget(), 0, &ref)
+        ok = status == noErr && ref != nil
     }
+
+    deinit { if let ref { UnregisterEventHotKey(ref) } }
 }
