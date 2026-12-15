@@ -102,7 +102,7 @@ json.dump({"version": ver, "build": int(build), "file": zf, "notes": notes,
            "date": datetime.datetime.now().isoformat(timespec="seconds")}, open(out, "w"), indent=2)
 PY
   "$GH" release create "build-$BUILD" "$REL/$ASSET" "$REL/latest.json" --repo "$GITHUB_REPO" \
-      --title "Card Receipt $VERSION (build $BUILD)" --notes "${NOTES:-Build $BUILD}" --latest >/dev/null \
+      --title "Card Receipt $VERSION" --notes "${NOTES:-Build $BUILD}" --latest >/dev/null \
     && echo "Published: build $BUILD to GitHub $GITHUB_REPO" \
     || echo "GitHub release failed (Dropbox update still published)."
 elif [[ -n "$GITHUB_REPO" ]]; then
