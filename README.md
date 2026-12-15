@@ -19,3 +19,7 @@ receipts folder chosen in Settings (a new install uses `~/Documents/Card Receipt
 claims its folder, and never shows or changes a folder another Mac has claimed (for example one
 synced through a shared Dropbox). An update
 replaces only `Card Receipt.app`, so every Mac keeps its own receipts, projects and settings.
+
+## Developer
+
+Developed by Joe Jamieson. © 2026 Joe Jamieson.

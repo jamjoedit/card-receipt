@@ -203,7 +203,7 @@ struct DrivesMenu: View {
 func showAbout() {
     NSApp.activate(ignoringOtherApps: true)
     let credits = NSAttributedString(
-        string: "Checks every file on a camera card against your Silverstack backups (name, exact size and ASC MHL checksum list) before you erase it, and keeps a receipt for every card.\n\nShortcut: \(AppState.shared.shortcut.display) from any app (change it in Settings).\nReceipts: \(AppState.shared.library.rootPath)",
+        string: "Developed by Joe Jamieson\n\nChecks every file on a camera card against your Silverstack backups (name, exact size and ASC MHL checksum list) before you erase it, and keeps a receipt for every card.\n\nShortcut: \(AppState.shared.shortcut.display) from any app (change it in Settings).\nReceipts: \(AppState.shared.library.rootPath)",
         attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
     NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
 }
