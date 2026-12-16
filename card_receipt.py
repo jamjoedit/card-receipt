@@ -6,7 +6,7 @@ Run this (one keyboard shortcut) while ParaShoot's "You are good to go" box is u
 
 It will:
   1. Screenshot the screen straight away (the visual record you already keep).
-  2. Find the camera card(s) mounted (exFAT / FAT volumes).
+  2. Find the camera card(s) mounted (exFAT / FAT / UDF volumes).
   3. On every other mounted drive, find the roll folder Silverstack copied that
      card to, using the ASC MHL checksum record in its `ascmhl` folder.
   4. Check every file on the card, by name and exact byte size, against:
@@ -43,7 +43,7 @@ import xml.etree.ElementTree as ET
 # ---------------------------------------------------------------- settings ---
 # Command-line default only (the app always passes --out-dir): a private folder in Documents.
 RECEIPTS_DIR = os.path.expanduser("~/Documents/Card Receipts")
-CARD_FILESYSTEMS = ("exfat", "msdos", "fat32", "fat16", "fat")  # camera/sound cards
+CARD_FILESYSTEMS = ("exfat", "msdos", "fat32", "fat16", "fat", "udf")  # camera/sound cards; UDF e.g. cinema camera media
 SKIP_VOLUMES = {"Macintosh HD", "Macintosh HD - Data", "Recovery", "Preboot"}
 SEARCH_DEPTH = 12          # how deep to look for ascmhl folders on each drive
 # Files on the card that are never compared (system junk). The MHL's own
@@ -417,6 +417,8 @@ def file_sections(files, drive_results, exists_only=False, what="ON CARD"):
         for r in dr.get("exists_only") or []:
             if r not in bad:
                 loose.setdefault(r, []).append(dr["drive"])
+    if not drive_results:   # nothing to check against: never show files as verified
+        return [f"FILES {what}  (NOT verified: no backup checked)"] + [f"  ·  {files[r]:>18,}  {r}" for r in sorted(files)] + [""]
     if not bad and not loose:
         return [f"FILES {what}  (all verified)"] + [f"  ✅ {files[r]:>18,}  {r}" for r in sorted(files)] + [""]
     out = []
@@ -698,6 +700,14 @@ def main():
     #   --exists-only          with --source: only check the files exist on each drive (same
     #                          place in a folder of the same name, else same name + size anywhere)
     valued = {"--card", "--out-dir", "--screenshot", "--project", "--folder", "--drive", "--source"}
+    flags = {"--list-cards", "--list-volumes", "--json", "--quiet", "--rehash", "--exists-only", "--no-screenshot"}
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(main.__doc__ or __doc__ or "")
+        return 0
+    unknown = [a for a in sys.argv[1:] if a.startswith("-") and a not in valued | flags]
+    if unknown:
+        print(f"Unknown option: {' '.join(unknown)}  (use --help)", file=sys.stderr)
+        return 2
     args, skip = [], False
     for a in sys.argv[1:]:
         if skip:
@@ -779,7 +789,7 @@ def main():
     results = []
     if not cards:
         cleanup()
-        msg = "No camera card found (no exFAT/FAT volume mounted)."
+        msg = "No camera card found (no exFAT, FAT or UDF volume mounted)."
         if not quiet:
             notify("Card Receipt", msg, alert=True)
         print("No card found. Mounted:", ", ".join(vols))

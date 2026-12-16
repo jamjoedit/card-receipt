@@ -51,7 +51,7 @@ them.
 - **One shortcut, from anywhere.** Press the global shortcut while ParaShoot's "You are good to
   go" box is up. The screen is captured first, so the receipt shows the confirmation exactly as it
   was.
-- **Automatic card detection.** Mounted exFAT and FAT volumes are treated as cards. If several are
+- **Automatic card detection.** Mounted exFAT, FAT and UDF volumes are treated as cards (UDF is used by some cinema camera media). If several are
   inserted, you choose which to check, or check them all.
 - **Check part of a card.** Pick only some of a card's folders to check, for example one camera's
   folder on a shared drone card. The receipt lists what was skipped.

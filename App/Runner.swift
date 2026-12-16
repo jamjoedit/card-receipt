@@ -40,7 +40,7 @@ final class CheckRunner: ObservableObject {
 
             if cards.isEmpty {
                 Popup.shared.show(MessagePopupView(icon: "sdcard", title: "No camera card found",
-                                                   message: "No exFAT or FAT card is mounted.",
+                                                   message: "No exFAT, FAT or UDF card is mounted.",
                                                    onDone: { Popup.shared.close() }), width: 360)
                 NSSound(named: "Funk")?.play()
                 finish(tmp)
