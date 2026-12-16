@@ -41,11 +41,8 @@ import unicodedata
 import xml.etree.ElementTree as ET
 
 # ---------------------------------------------------------------- settings ---
-# Command-line default only (the app always passes --out-dir): the old Dropbox folder if this Mac
-# has it, else a private folder in Documents.
-RECEIPTS_DIR = os.path.expanduser("~/Library/CloudStorage/Dropbox/Screenshots/CARD ERASE RECEIPTS")
-if not os.path.isdir(RECEIPTS_DIR):
-    RECEIPTS_DIR = os.path.expanduser("~/Documents/Card Receipts")
+# Command-line default only (the app always passes --out-dir): a private folder in Documents.
+RECEIPTS_DIR = os.path.expanduser("~/Documents/Card Receipts")
 CARD_FILESYSTEMS = ("exfat", "msdos", "fat32", "fat16", "fat")  # camera/sound cards
 SKIP_VOLUMES = {"Macintosh HD", "Macintosh HD - Data", "Recovery", "Preboot"}
 SEARCH_DEPTH = 12          # how deep to look for ascmhl folders on each drive

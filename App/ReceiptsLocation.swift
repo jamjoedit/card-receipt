@@ -25,8 +25,8 @@ enum ReceiptsLocation {
         let old = lib.rootURL.standardizedFileURL.path
         if new == old { return }
 
-        if let o = Library.owner(of: new), o.id != Library.machineID {
-            alert("That folder belongs to \(o.name)",
+        if let o = Library.owner(of: new), !Library.isMine(o) {
+            alert("That folder belongs to another Mac",
                   "Each Mac keeps its own receipts, so this Mac can't use another Mac's folder. Choose or create a different folder.")
             return
         }

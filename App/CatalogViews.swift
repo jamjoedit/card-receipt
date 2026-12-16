@@ -214,7 +214,7 @@ struct CatalogBrowserView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(info.header.drive).font(.title2.bold())
                 Text("Catalogued \(info.header.scannedDate.formatted(date: .abbreviated, time: .shortened))"
-                     + (info.header.mac.map { " on \($0)" } ?? "") + (mounted ? " · plugged in" : " · not plugged in"))
+                     + (mounted ? " · plugged in" : " · not plugged in"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Stat(value: info.header.files.formatted(), label: "files")

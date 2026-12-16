@@ -123,7 +123,7 @@ enum CatalogFile {
                                    free: Int64(vals?.volumeAvailableCapacity ?? 0),
                                    scanned: Fmt.iso.string(from: Date()), files: files, folders: folders,
                                    bytes: bytes, seconds: Date().timeIntervalSince(start),
-                                   mac: Host.current().localizedName)
+                                   mac: nil)   // no Mac name: catalogues may be seen from other Macs
         return (header, body)
     }
 
