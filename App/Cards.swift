@@ -58,13 +58,58 @@ final class CardWatcher: ObservableObject {
 
     func folders(for card: String) -> [String] { folderChoice[card] ?? [] }
 
+    /// Folders added as backup destinations (e.g. ~/Backups on this Mac), kept as paths with ~ for home.
+    /// They are listed under Backup Drives and ticked like a drive. Only read, never written to.
+    @Published var backupFolders: [String] = UserDefaults.standard.stringArray(forKey: "backupFolders") ?? [] {
+        didSet { UserDefaults.standard.set(backupFolders, forKey: "backupFolders") }
+    }
+    static func isFolder(_ dest: String) -> Bool { dest.hasPrefix("/") || dest.hasPrefix("~") }
+    static func folderExists(_ dest: String) -> Bool {
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: NSString(string: dest).expandingTildeInPath, isDirectory: &dir) && dir.boolValue
+    }
+    /// The short name shown for a destination: a drive's name, or a folder's own name.
+    static func displayName(_ dest: String) -> String {
+        isFolder(dest) ? URL(fileURLWithPath: NSString(string: dest).expandingTildeInPath).lastPathComponent : dest
+    }
+
+    /// Asks for a folder and adds it as a backup destination, ticked.
+    func addBackupFolder() {
+        let p = NSOpenPanel()
+        p.title = "Add a Backup Folder"
+        p.message = "Choose a folder your cards are offloaded to, e.g. on this Mac. Card Receipt only reads it."
+        p.prompt = "Add Folder"
+        p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard p.runModal() == .OK, let url = p.url else { return }
+        let path = url.standardizedFileURL.path
+        if path.hasPrefix("/Volumes/"), path.split(separator: "/").count == 2 {
+            // The top of a drive: that's the drive itself, ticked as usual.
+            let name = url.lastPathComponent
+            if !requiredDrives.contains(name) { requiredDrives.append(name) }
+            return
+        }
+        let dest = NSString(string: path).abbreviatingWithTildeInPath
+        if !backupFolders.contains(dest) { backupFolders.append(dest) }
+        if !requiredDrives.contains(dest) { requiredDrives.append(dest) }
+    }
+
+    func removeBackupFolder(_ dest: String) {
+        backupFolders.removeAll { $0 == dest }
+        requiredDrives.removeAll { $0 == dest }
+    }
+
     func isRequired(_ drive: String) -> Bool { requiredDrives.contains(drive) }
     func toggleDrive(_ drive: String) {
         if let i = requiredDrives.firstIndex(of: drive) { requiredDrives.remove(at: i) }
         else { requiredDrives.append(drive) }
     }
     /// Picked drives that aren't plugged in right now.
-    var missingDrives: [String] { requiredDrives.filter { d in !drives.contains { $0.name == d } } }
+    var missingDrives: [String] {
+        requiredDrives.filter { d in Self.isFolder(d) ? !Self.folderExists(d) : !drives.contains { $0.name == d } }
+    }
+    /// Ticked folders that were never added to the list (kept so they still show and can be unticked).
+    var allBackupFolders: [String] { backupFolders + requiredDrives.filter { Self.isFolder($0) && !backupFolders.contains($0) } }
 
     func setFolders(_ f: [String]?, for card: String) {
         if let f, !f.isEmpty { folderChoice[card] = f } else { folderChoice[card] = nil }
@@ -417,8 +462,8 @@ struct BackupDrivesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(cardsW.requiredDrives.isEmpty
-                 ? "Tick the drives you offload to. A card only passes if it's on all of them."
-                 : "Every ticked drive must have the card.")
+                 ? "Tick the drives and folders you offload to. A card only passes if it's on all of them."
+                 : "Every ticked drive and folder must have the card.")
                 .font(.caption).foregroundStyle(cardsW.requiredDrives.isEmpty ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if !cardsW.drives.isEmpty || !cardsW.missingDrives.isEmpty {
@@ -434,10 +479,51 @@ struct BackupDrivesView: View {
             ForEach(cardsW.drives) { d in
                 row(d.name, detail: "\(Fmt.bytes(d.size)) · \(Fmt.bytes(d.free ?? 0)) free", mounted: true)
             }
-            ForEach(cardsW.missingDrives, id: \.self) { name in
+            ForEach(cardsW.missingDrives.filter { !CardWatcher.isFolder($0) }, id: \.self) { name in
                 row(name, detail: "Not plugged in: checks will fail", mounted: false)
             }
+            ForEach(cardsW.allBackupFolders, id: \.self) { f in folderRow(f) }
+            Button { cardsW.addBackupFolder() } label: {
+                Label("Add Backup Folder…", systemImage: "folder.badge.plus").font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .help("Add a folder you offload to, e.g. on this Mac, as a backup destination")
             CatalogSidebarControls()
+        }
+    }
+
+    private func folderRow(_ dest: String) -> some View {
+        let on = cardsW.isRequired(dest)
+        let there = CardWatcher.folderExists(dest)
+        return HStack(spacing: 6) {
+            Button { cardsW.toggleDrive(dest) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: on ? "checkmark.square.fill" : "square").font(.title3)
+                        .foregroundStyle(on ? (there ? passGreen : failRed) : Color.secondary)
+                    Image(systemName: "folder.fill").foregroundStyle(there ? Color.accentColor : failRed)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(CardWatcher.displayName(dest)).font(.callout.weight(.semibold)).lineLimit(1)
+                            .truncationMode(.middle).foregroundStyle(on || !there ? Color.primary : Color.secondary)
+                        Text(there ? dest : "Folder not found: checks will fail").font(.caption)
+                            .foregroundStyle(there ? Color.secondary : failRed).lineLimit(1).truncationMode(.head)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(on ? "Stop requiring \(dest)" : "Require every card to be in \(dest)")
+            Button { cardsW.removeBackupFolder(dest) } label: {
+                Image(systemName: "minus.circle").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain).frame(width: 52)
+            .help("Remove this folder from the list (nothing is deleted)")
+        }
+        .contextMenu {
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: NSString(string: dest).expandingTildeInPath)])
+            }.disabled(!there)
+            Button("Remove from List") { cardsW.removeBackupFolder(dest) }
         }
     }
 

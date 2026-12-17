@@ -184,16 +184,21 @@ struct DrivesMenu: View {
     var body: some View {
         let missing = cardsW.missingDrives
         Menu("Backup Drives (\(cardsW.requiredDrives.count) ticked)" + (missing.isEmpty ? "" : " ⚠️")) {
-            Text("Every ticked drive must have the card")
+            Text("Every ticked drive and folder must have the card")
             ForEach(cardsW.drives) { d in
                 Toggle("\(d.name)   \(Fmt.bytes(d.free ?? 0)) free", isOn: Binding(
                     get: { cardsW.isRequired(d.name) }, set: { _ in cardsW.toggleDrive(d.name) }))
             }
-            ForEach(missing, id: \.self) { name in
+            ForEach(missing.filter { !CardWatcher.isFolder($0) }, id: \.self) { name in
                 Toggle("⚠️ \(name)  (not plugged in)", isOn: Binding(
                     get: { cardsW.isRequired(name) }, set: { _ in cardsW.toggleDrive(name) }))
             }
+            ForEach(cardsW.allBackupFolders, id: \.self) { f in
+                Toggle((CardWatcher.folderExists(f) ? "📁 " : "⚠️ ") + f, isOn: Binding(
+                    get: { cardsW.isRequired(f) }, set: { _ in cardsW.toggleDrive(f) }))
+            }
             Divider()
+            Button("Add Backup Folder…") { cardsW.addBackupFolder() }
             Button("Look for Drives Again") { cardsW.refresh() }
         }
     }

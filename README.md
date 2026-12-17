@@ -58,6 +58,10 @@ them.
 - **Backup drives you choose.** Tick the drives that must hold every card in the **Backup Drives**
   panel. A card only passes if it's on *all* of them. A ticked drive that isn't plugged in is shown
   in red, and checks fail until it's back.
+- **Backup folders.** A backup that lives in a folder rather than on a whole drive (for example a
+  folder on this Mac) can be added with **Add Backup Folder…** under Backup Drives. It's ticked and
+  required just like a drive, shown with its path, and only ever read. A ticked folder that has
+  been moved or deleted is shown in red and checks fail. Removing it from the list deletes nothing.
 - **Compact progress.** A small notification in the top-right corner shows progress while a check
   runs.
 - **A clear result.** The result appears at the top of the receipts list, with verified, no-checksum
@@ -222,6 +226,7 @@ The checker works on its own, without the app:
 python3 card_receipt.py                                   # find and check the inserted card(s)
 python3 card_receipt.py E001_ROLL                         # check a specific card
 python3 card_receipt.py --drive BACKUP_A --drive BACKUP_B # require these drives
+python3 card_receipt.py --drive BACKUP_A --drive ~/Backups # a drive and a folder on this Mac
 python3 card_receipt.py --folder /Volumes/CARD/DCIM       # check only one folder of the card
 python3 card_receipt.py --source ~/Desktop/SOUND --exists-only  # check any folder, presence only
 python3 card_receipt.py --rehash                          # also re-hash against the MHL

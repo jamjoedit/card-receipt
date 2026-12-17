@@ -85,6 +85,50 @@ def mounted_volumes():
     return vols
 
 
+def is_folder_dest(d):
+    """A backup destination given as a folder path (e.g. ~/Backups) rather than a drive name."""
+    return d.startswith("/") or d.startswith("~")
+
+
+def drive_path(d):
+    """Where a backup destination is: a drive name means /Volumes/<name>; a folder is its own path."""
+    return os.path.abspath(os.path.expanduser(d)) if is_folder_dest(d) else os.path.join("/Volumes", d)
+
+
+def tidy_dest(d):
+    """A folder destination as shown on receipts: under the home folder it is written ~/…"""
+    if not is_folder_dest(d):
+        return d
+    p, home = drive_path(d).rstrip("/") or "/", os.path.expanduser("~")
+    return "~" + p[len(home):] if p == home or p.startswith(home + "/") else p
+
+
+def not_there(d):
+    return f"{d}: folder not found." if is_folder_dest(d) else f"{d}: drive is not mounted."
+
+
+def split_dests(req, vols, exclude=None):
+    """Picked destinations → (present, missing). Drives must be mounted; folders must exist.
+    exclude: a folder being checked, so a destination that is it, inside it or around it is skipped."""
+    present, missing = [], []
+    ex = os.path.realpath(exclude) if exclude else None
+    for d in req:
+        if is_folder_dest(d):
+            p = drive_path(d)
+            if not os.path.isdir(p):
+                missing.append(d)
+                continue
+            rp = os.path.realpath(p)
+            if ex and (rp == ex or rp.startswith(ex + "/") or ex.startswith(rp + "/")):
+                continue
+            present.append(d)
+        elif d in vols:
+            present.append(d)
+        else:
+            missing.append(d)
+    return present, missing
+
+
 def is_card(name):
     info = disk_info(os.path.join("/Volumes", name))
     fs = (info.get("FilesystemType") or info.get("FilesystemName") or "").lower()
@@ -234,7 +278,7 @@ def find_backups_on_drive(vol, card, card_files=None, source_root=None):
     needle = None if source_root else f"/Volumes/{card}/"
     src_real = os.path.realpath(source_root) if source_root else None
     cands = []
-    for adir in find_ascmhl_dirs(os.path.join("/Volumes", vol)):
+    for adir in find_ascmhl_dirs(drive_path(vol)):
         if src_real:
             roll_real = os.path.realpath(os.path.dirname(adir))
             if (roll_real == src_real or src_real.startswith(roll_real + "/")
@@ -510,13 +554,13 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
         problems.append(f"No Silverstack (ASC MHL) backup of {card} found on any mounted drive.")
     if required:
         for d in unmounted:
-            problems.append(f"{d}: drive is not mounted.")
-            drive_results.append(empty_drive(d, "Not mounted", list(card_files)))
+            problems.append(not_there(d))
+            drive_results.append(empty_drive(d, "Not found" if is_folder_dest(d) else "Not mounted", list(card_files)))
         for d in drives:
             if d not in backups:
                 what = "folder" if source else "card"
                 if source and card_files:
-                    where, used = find_on_drive(os.path.join("/Volumes", d), card_root, card_files)
+                    where, used = find_on_drive(drive_path(d), card_root, card_files)
                     found = sorted(r for r, (_, size) in where.items() if size == card_files[r])
                     if found:
                         miss = sorted(r for r in card_files if r not in set(found))
@@ -582,7 +626,7 @@ def check_card(card, info, drives, rehash, card_root=None, folders=None, require
             # it no longer is): retry with an exists-only search, shown in orange.
             bad_size = {x.rsplit(" (", 1)[0] for x in mhl_size + wrong_size}
             retry = {r: card_files[r] for r in set(not_in_mhl) | set(missing) if r not in bad_size}
-            where, exists_folders = find_on_drive(os.path.join("/Volumes", d), card_root, retry)
+            where, exists_folders = find_on_drive(drive_path(d), card_root, retry)
             for rel, (p, size) in where.items():
                 if size == card_files[rel]:
                     exists_only.append(rel)
@@ -691,7 +735,7 @@ def main():
     #   --quiet                no notifications or pickers (the app shows its own)
     #   --folder PATH          check only this folder of a card, e.g. /Volumes/DJI/E001_ROLL
     #                          (repeatable; also picks that card, so --card isn't needed)
-    #   --drive NAME           a backup drive that MUST hold the card (repeatable). Only these
+    #   --drive NAME|PATH      a backup drive, or a folder (e.g. ~/Backups), that MUST hold the card (repeatable). Only these
     #                          drives are checked; a picked drive missing or without the backup fails.
     #   --list-volumes         print {"cards": [...], "drives": [...]} as JSON and stop
     #   --source PATH          check any folder instead of a card (repeatable). It passes if every
@@ -740,7 +784,7 @@ def main():
     if "--list-volumes" in sys.argv:
         print(json.dumps(list_volumes()))
         return 0
-    req = opts("--drive")
+    req = [tidy_dest(d) for d in opts("--drive")]   # drive names, or folder paths (~/…)
 
     now = datetime.datetime.now()
     day_dir = opt("--out-dir") or os.path.join(RECEIPTS_DIR, now.strftime("%Y-%m-%d"))
@@ -776,7 +820,7 @@ def main():
             cards.append(v)
         elif req:
             if v in req:
-                drives.append(v)
+                pass   # added below, in the order picked
             elif card and not args:
                 cards.append(v)
         elif args:
@@ -784,7 +828,10 @@ def main():
                 drives.append(v)
         else:
             (cards if card else drives).append(v)
-    unmounted = [d for d in req if d not in vols]
+    if req:
+        drives, unmounted = split_dests(req, vols)
+    else:
+        unmounted = []
 
     results = []
     if not cards:
@@ -968,11 +1015,11 @@ def check_exists(name, info, drives, src_root, required, unmounted):
     if not src_files:
         problems.append("No files found in the folder.")
     for d in unmounted:
-        problems.append(f"{d}: drive is not mounted.")
-        drive_results.append(empty_drive(d, "Not mounted", list(src_files)))
+        problems.append(not_there(d))
+        drive_results.append(empty_drive(d, "Not found" if is_folder_dest(d) else "Not mounted", list(src_files)))
     found_on = []
     for d in drives:
-        vol = os.path.join("/Volumes", d)
+        vol = drive_path(d)
         where, used = find_on_drive(vol, src_root, src_files)
         sizes_differ = []
         missing = sorted(r for r in src_files if r not in where)
@@ -1022,15 +1069,16 @@ def check_sources(sources, req, vols, rehash, quiet, as_json, project, day_dir, 
         own = src[len("/Volumes/"):].split("/")[0] if src.startswith("/Volumes/") else ""
         info = disk_info(os.path.join("/Volumes", own) if own else "/")
         if req:
-            drives = [v for v in vols if v in req and v != own]
+            drives, unmounted = split_dests([d for d in req if d != own], vols, exclude=src)
         else:
-            drives = [v for v in vols if v != own and not is_card(v)[0]]
-        unmounted = [d for d in req if d not in vols]
+            drives, unmounted = [v for v in vols if v != own and not is_card(v)[0]], []
         if exists_only:
             lines, problems, n, total, found_on, extra = check_exists(name, info, drives, src, bool(req), unmounted)
         else:
             lines, problems, n, total, found_on, extra = check_card(
                 name, info, drives, rehash, card_root=src, required=bool(req), unmounted=unmounted, source=True)
+        if req and not drives and not unmounted:
+            problems.append("Nothing to check against: every picked backup is this folder itself (or holds it).")
         ok = not problems
         all_ok &= ok
         verdict = "PASS" if ok else "FAIL"

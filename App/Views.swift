@@ -101,8 +101,8 @@ struct ContentView: View {
 
     private var drivesSummary: String {
         let missing = cardsW.missingDrives
-        if !missing.isEmpty { return "Not plugged in: " + missing.joined(separator: ", ") }
-        return cardsW.requiredDrives.isEmpty ? "None ticked yet" : cardsW.requiredDrives.joined(separator: ", ")
+        if !missing.isEmpty { return "Not found: " + missing.map(CardWatcher.displayName).joined(separator: ", ") }
+        return cardsW.requiredDrives.isEmpty ? "None ticked yet" : cardsW.requiredDrives.map(CardWatcher.displayName).joined(separator: ", ")
     }
 
     var sidebar: some View {

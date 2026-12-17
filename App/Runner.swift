@@ -74,7 +74,7 @@ final class CheckRunner: ObservableObject {
         let required = self.cards.requiredDrives
         if required.isEmpty {
             Popup.shared.show(MessagePopupView(icon: "externaldrive.badge.questionmark", title: "Pick your backup drives",
-                message: "Tick the drives you offload to under Backup Drives in the Card Receipt window. A \(sources.isEmpty ? "card" : "folder") only passes if every ticked drive has it.",
+                message: "Tick the drives or folders you offload to under Backup Drives in the Card Receipt window. A \(sources.isEmpty ? "card" : "folder") only passes if every ticked drive has it.",
                 onDone: { Popup.shared.close(); AppState.shared.showMain() }), width: 380)
             NSSound(named: "Funk")?.play()
             finish(tmp)
